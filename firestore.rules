@@ -119,6 +119,60 @@ service cloud.firestore {
       allow delete: if esMiembro() && resource.data.por == yo() && aTiempo(resource.data);
     }
 
+    // ---- Cuentas ----
+    // Los saldos no se guardan: salen de los gastos y de los pagos confirmados. Importes en céntimos enteros.
+    function diaBien(d, dias) {
+      return d.matches('20[0-9]{2}-[0-9]{2}-[0-9]{2}')
+        && timestamp.date(int(d[0:4]), int(d[5:7]), int(d[8:10])).toMillis() < request.time.toMillis() + dias * 86400000;
+    }
+    function gastoBien(g, id) {
+      return g.keys().hasAll(['tipo', 'cents', 'paga', 'entre', 'dia', 'nota', 'apuesta', 'por', 'creada'])
+        && g.keys().hasOnly(['tipo', 'cents', 'paga', 'entre', 'dia', 'nota', 'apuesta', 'por', 'creada', 'editada'])
+        && g.por == yo() && g.creada is int && g.cents is int && g.cents > 0 && g.cents <= 20000
+        && g.paga in grupo().uids && g.entre is list && g.entre.size() > 0 && g.entre.toSet().size() == g.entre.size() && g.entre.toSet().hasOnly(grupo().uids)
+        && g.nota is string && g.nota.size() <= 40 && diaBien(g.dia, 60) && g.apuesta is bool
+        && (g.tipo == 'pista' || (g.tipo == 'canas' && id.matches('g.*')))
+        // Jugarse la pista: los cuatro, y en una pista de la que se pueda saber el resultado
+        && (!g.apuesta || (g.tipo == 'pista' && g.entre.size() == 4 && !id.matches('g.*')));
+    }
+    // La pista de una quedada reservada o de un partido lleva su mismo id: no puede haber dos
+    function pistaDe(id) {
+      return id.matches('g[0-9]{13}') || (id.matches('p[0-9]{13}|q[0-9]{4,6}')
+        && (exists(/databases/$(db)/documents/partidos/$(id))
+          || (exists(/databases/$(db)/documents/quedadas/$(id)) && 'reservada' in get(/databases/$(db)/documents/quedadas/$(id)).data.get('cierre', {}))));
+    }
+    match /gastos/{id} {
+      allow read: if esMiembro();
+      allow create: if esMiembro() && gastoBien(request.resource.data, id) && !('editada' in request.resource.data) && aTiempo(request.resource.data) && pistaDe(id);
+      allow update: if esMiembro() && resource.data.por == yo() && aTiempo(resource.data)
+        && request.resource.data.creada == resource.data.creada && gastoBien(request.resource.data, id)
+        && request.resource.data.editada is int && request.resource.data.editada >= resource.data.creada && request.resource.data.editada <= request.time.toMillis() + 600000;
+      allow delete: if esMiembro() && resource.data.por == yo() && aTiempo(resource.data);
+    }
+
+    // Un pago entre dos personas va numerado y no se abre otro hasta confirmar el anterior.
+    // Quien paga lo apunta sin confirmar; solo quien cobra lo confirma. Confirmado, no se toca.
+    function confirmaBien(p) { return p.a == yo() && p.confirmado is int && p.confirmado >= p.creada && p.confirmado <= request.time.toMillis() + 600000; }
+    function anterior(p) {
+      return p.n == 1 || 'confirmado' in get(/databases/$(db)/documents/pagos/$(p.de + '_' + p.a + '_' + string(p.n - 1))).data;
+    }
+    match /pagos/{id} {
+      allow read: if esMiembro();
+      allow create: if esMiembro()
+        && request.resource.data.keys().hasAll(['de', 'a', 'n', 'cents', 'creada'])
+        && request.resource.data.keys().hasOnly(['de', 'a', 'n', 'cents', 'creada', 'confirmado', 'deshace'])
+        && request.resource.data.de in grupo().uids && request.resource.data.a in grupo().uids && request.resource.data.de != request.resource.data.a
+        && request.resource.data.cents is int && request.resource.data.cents > 0 && request.resource.data.cents <= 100000
+        && request.resource.data.creada is int && aTiempo(request.resource.data) && request.resource.data.get('deshace', true) == true
+        && request.resource.data.n is int && request.resource.data.n > 0
+        && id == request.resource.data.de + '_' + request.resource.data.a + '_' + string(request.resource.data.n)
+        && ('confirmado' in request.resource.data ? confirmaBien(request.resource.data) : request.resource.data.de == yo())
+        && anterior(request.resource.data);
+      allow update: if esMiembro() && !('confirmado' in resource.data)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['confirmado']) && confirmaBien(request.resource.data);
+      allow delete: if esMiembro() && !('confirmado' in resource.data) && yo() in [resource.data.de, resource.data.a];
+    }
+
     // ---- Ajustes ----
     function texto(p, c, max) { return !(c in p) || (p[c] is string && p[c].size() <= max); }
     function pistaBien(d, id) {

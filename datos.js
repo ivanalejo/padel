@@ -5,6 +5,10 @@ import { firebase as cfg } from './config.js';
    Si sale de una quedada lleva su mismo id, para que no se apunte dos veces. */
 /* Una quedada: { n, creada, por, huecos: {hueco: quién}, votos: {uid: {hueco: true}}, luz: {hueco: bool}, sin: {hueco: true}, cierre }
    Los votos van por persona para que las reglas de Firestore dejen tocar solo los propios. */
+/* Un gasto: { tipo: 'pista'|'canas', cents, paga, entre: [uids], dia, nota, apuesta, por, creada, editada? }.
+   La pista de una quedada o de un partido lleva su mismo id: así no se apunta dos veces y se sabe el resultado si se la jugaron.
+   Un pago: { de, a, n, cents, creada, confirmado?, deshace? } con id de_a_n. Solo cuenta cuando lo confirma quien cobra. */
+const LISTAS = ['partidos', 'gastos', 'pagos'];
 export async function abrir(avisar) {
   return cfg.apiKey ? nube(avisar) : local(avisar);
 }
@@ -34,9 +38,9 @@ function local(avisar) {
   try { bd = JSON.parse(localStorage.getItem(CLAVE)) || bd; } catch {}
   const emitir = () => {
     try { localStorage.setItem(CLAVE, JSON.stringify(bd)); } catch {}
-    bd.partidos ??= {};
+    LISTAS.forEach(l => { bd[l] ??= {}; });
     avisar({ fase: 'dentro', prueba: true, yo: bd.yo, miembros, ajustes: bd.ajustes,
-      partidos: Object.entries(bd.partidos).map(([id, p]) => ({ ...p, id })),
+      ...Object.fromEntries(LISTAS.map(l => [l, Object.entries(bd[l]).map(([id, d]) => ({ ...d, id }))])),
       quedadas: Object.entries(bd.quedadas).map(([id, q]) => ({ ...q, id })) });
   };
   emitir();
@@ -45,10 +49,11 @@ function local(avisar) {
     async paso(id, vale, cambios) { if (!vale(bd.quedadas[id])) throw { code: 'cambiado' }; aplicar(bd.quedadas[id], de(cambios, bd.quedadas[id])); emitir(); },
     async cambiar(id, cambios) { aplicar(bd.quedadas[id], cambios); emitir(); },
     async ajustar(id, cambios) { aplicar(bd.ajustes[id] ??= {}, cambios); emitir(); },
-    async partido(id, p) { if (bd.partidos[id] && bd.partidos[id].por !== p.por) throw { code: 'permission-denied' }; bd.partidos[id] = p; emitir(); },
-    async borrar(id) { delete bd.partidos[id]; emitir(); },
+    async poner(l, id, d) { const x = bd[l][id]; if (x && (x.por !== d.por || !d.editada)) throw { code: 'permission-denied' }; bd[l][id] = d; emitir(); },
+    async confirmar(id, confirmado) { bd.pagos[id].confirmado = confirmado; emitir(); },
+    async borrar(l, id) { delete bd[l][id]; emitir(); },
     ser(id) { bd.yo = id; emitir(); },
-    vaciar() { bd.quedadas = {}; bd.partidos = {}; emitir(); }
+    vaciar() { bd.quedadas = {}; LISTAS.forEach(l => { bd[l] = {}; }); emitir(); }
   };
 }
 
@@ -59,7 +64,7 @@ async function nube(avisar) {
   const db = F.initializeFirestore(app, { localCache: F.persistentLocalCache({ tabManager: F.persistentMultipleTabManager() }) });
   if (cfg.emulador) { A.connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true }); F.connectFirestoreEmulator(db, '127.0.0.1', 8080); }
   let e = {}, cortes = [];
-  const listo = () => e.miembros && e.quedadas && e.ajustes && e.partidos && avisar({ fase: 'dentro', ...e });
+  const listo = () => e.miembros && e.quedadas && e.ajustes && LISTAS.every(l => e[l]) && avisar({ fase: 'dentro', ...e });
   const soltar = () => { cortes.forEach(f => f()); cortes = []; };
   const fallo = err => { soltar(); avisar(err.code === 'permission-denied' ? { fase: 'sinpermiso', yo: e.yo } : { fase: 'error', error: err.code || err.message }); };
   function conectar() {
@@ -69,9 +74,10 @@ async function nube(avisar) {
     const oir = (ref, f) => cortes.push(F.onSnapshot(ref, s => { f(s); listo(); }, fallo));
     oir(F.doc(db, 'grupo', 'miembros'), s => { const g = s.data(); e.miembros = g && g.uids.map(id => ({ id, nombre: g.nombres?.[id] || 'Sin nombre' })); });
     oir(F.query(F.collection(db, 'quedadas'), F.orderBy('creada', 'desc'), F.limit(30)), s => e.quedadas = s.docs.map(d => ({ ...d.data(), id: d.id })));
-    // Si las reglas publicadas aún no conocen los partidos, el resto de la app sigue funcionando
-    cortes.push(F.onSnapshot(F.query(F.collection(db, 'partidos'), F.orderBy('creada', 'desc'), F.limit(400)),
-      s => { e.partidos = s.docs.map(d => ({ ...d.data(), id: d.id })); listo(); }, () => { e.partidos = []; e.sinPartidos = true; listo(); }));
+    // Enteras: de ellas salen los saldos. Si las reglas publicadas aún no las conocen, el resto de la app sigue funcionando
+    e.sin = {};
+    LISTAS.forEach(l => cortes.push(F.onSnapshot(F.collection(db, l),
+      s => { e[l] = s.docs.map(d => ({ ...d.data(), id: d.id })); listo(); }, () => { e[l] = []; e.sin[l] = true; listo(); })));
     oir(F.collection(db, 'ajustes'), s => e.ajustes = Object.fromEntries(s.docs.map(d => [d.id, d.data()])));
   }
   A.onAuthStateChanged(auth, conectar);
@@ -91,8 +97,9 @@ async function nube(avisar) {
       t.update(r, ...args(de(cs, d.data())));
     }),
     cambiar: (id, cs) => F.updateDoc(F.doc(db, 'quedadas', id), ...args(cs)),
-    partido: (id, p) => F.setDoc(F.doc(db, 'partidos', id), p),
-    borrar: id => F.deleteDoc(F.doc(db, 'partidos', id)),
+    poner: (l, id, d) => F.setDoc(F.doc(db, l, id), d),
+    confirmar: (id, confirmado) => F.updateDoc(F.doc(db, 'pagos', id), { confirmado }),
+    borrar: (l, id) => F.deleteDoc(F.doc(db, l, id)),
     ajustar: (id, cs) => { const o = {}; aplicar(o, cs); return F.setDoc(F.doc(db, 'ajustes', id), o, { merge: true }); }
   };
 }

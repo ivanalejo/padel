@@ -63,3 +63,62 @@ export const porFecha = ps => [...ps].sort((x, y) => x.dia === y.dia ? y.creada 
 /* Última quedada con hora elegida que ya ha empezado y sigue sin resultado (durante tres días). Da igual si se marcó la reserva */
 export const sinResultado = (quedadas, partidos, ahora) => quedadas.filter(q => q.cierre).sort((a, b) => a.cierre.k < b.cierre.k ? 1 : -1).find(q =>
   fecha(q.cierre.k) <= ahora && +ahora - q.cierre.fin < 3 * 864e5 && !partidos.some(p => p.id === q.id));
+
+/* ---------- Cuentas ---------- Todo en céntimos enteros. Los saldos se calculan siempre; no se guardan */
+export const euros = c => (c / 100).toFixed(2).replace('.', ',').replace(',00', '') + '\u00a0€';
+/* '26', '6,5' o '6.50' a céntimos; null si no es un importe */
+export function centimos(t) {
+  const m = /^(\d{1,4})(?:[.,](\d{1,2}))?$/.exec(String(t ?? '').trim());
+  return m ? +m[1] * 100 + +(m[2] || '').padEnd(2, '0') : null;
+}
+/* Quién asume un gasto. Si se jugaron la pista, la pareja que pierde. Sin resultado queda en juego;
+   si no se termina, o pasa una semana sin apuntarlo, se reparte como un gasto normal */
+export function asumen(g, partidos, ahora) {
+  const p = g.apuesta && partidos.find(x => x.id === g.id);
+  if (p && cuenta(p)) return { quien: marcador(p.sets).gana > 0 ? p.b : p.a, perdida: true };
+  if (g.apuesta && !p && g.id[0] === 'q' && +ahora < +fecha(g.dia) + 8 * 864e5) return { quien: g.entre, juego: true };
+  return { quien: g.entre };
+}
+/* Cada uno debe la parte redondeada hacia abajo; los céntimos sueltos los pone quien pagó */
+export const parte = (cents, quien) => Math.floor(cents / quien.length);
+function mover(s, de, a, c) { s[de] = (s[de] || 0) - c; s[a] = (s[a] || 0) + c; }
+function cargar(s, g, partidos, ahora) {
+  const { quien, juego } = asumen(g, partidos, ahora);
+  if (!juego) quien.forEach(u => { if (u !== g.paga) mover(s, u, g.paga, parte(g.cents, quien)); });
+}
+/* Positivo: le deben. Con todos = true cuenta también los pagos sin confirmar */
+export function saldos(miembros, gastos, pagos, partidos, ahora, todos) {
+  const s = Object.fromEntries(miembros.map(m => [m.id, 0]));
+  gastos.forEach(g => cargar(s, g, partidos, ahora));
+  pagos.forEach(p => { if (todos || p.confirmado) mover(s, p.a, p.de, p.cents); });
+  return s;
+}
+/* Mínimos pagos: primero los saldos opuestos exactos; después, quien más debe paga a quien más tiene que cobrar.
+   Entre cuatro personas da siempre el mínimo */
+export function liquidar(saldo) {
+  const s = { ...saldo }, r = [], pagar = (de, a, cents) => { r.push({ de, a, cents }); s[de] += cents; s[a] -= cents; };
+  const ids = Object.keys(s), extremo = g => ids.reduce((x, y) => g * s[y] > g * s[x] ? y : x, ids[0]);
+  for (const d of ids) { const a = s[d] < 0 && ids.find(x => s[x] === -s[d]); if (a) pagar(d, a, s[a]); }
+  while (ids.some(x => s[x])) { const d = extremo(-1), a = extremo(1); pagar(d, a, Math.min(-s[d], s[a])); }
+  return r;
+}
+/* Gastos ya liquidados: después de ellos, todos estuvieron a cero a la vez */
+export function liquidados(gastos, pagos, partidos, ahora) {
+  const s = {}, hechos = new Set(); let abiertos = [];
+  const pasos = [...gastos.map(g => ({ t: g.creada, g })), ...pagos.filter(p => p.confirmado).map(p => ({ t: p.confirmado, p }))].sort((a, b) => a.t - b.t);
+  for (const { g, p } of pasos) {
+    if (p) mover(s, p.a, p.de, p.cents);
+    else if (!asumen(g, partidos, ahora).juego) { cargar(s, g, partidos, ahora); abiertos.push(g.id); }
+    if (Object.values(s).every(v => !v)) { abiertos.forEach(i => hechos.add(i)); abiertos = []; }
+  }
+  return hechos;
+}
+export const repetido = (g, x) => g.dia === x.dia && g.tipo === x.tipo && (g.tipo === 'pista' || g.cents === x.cents);
+/* Pistas de las dos últimas semanas sin gasto apuntado: quedadas reservadas y partidos, la última primero */
+export function sinGasto(quedadas, partidos, gastos, ahora) {
+  const r = new Map();
+  partidos.forEach(p => r.set(p.id, { id: p.id, dia: p.dia, p }));
+  quedadas.forEach(q => { if (q.cierre?.reservada || q.cierre && r.has(q.id)) r.set(q.id, { ...r.get(q.id), id: q.id, dia: q.cierre.k.slice(0, 10), q }); });
+  gastos.forEach(g => r.delete(g.id));
+  return [...r.values()].filter(x => +ahora - fecha(x.dia) < 15 * 864e5).sort((a, b) => a.dia < b.dia ? 1 : -1);
+}

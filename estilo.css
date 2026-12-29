@@ -47,3 +47,8 @@ summary{min-height:48px;display:flex;align-items:center;margin-top:8px;font-weig
 .tecla:disabled{opacity:.4;cursor:default}
 #hoja .tanteo p{margin:4px 0 0;font-weight:600}
 dialog #aviso{top:16px;bottom:auto}
+.larga.caja{aspect-ratio:auto;grid-template:1fr 1fr/1fr 1fr;min-height:190px}.caja div{position:relative;display:grid;place-content:center;text-align:center;font-weight:700;font-size:17px;line-height:1.2;padding:8px}.caja div:nth-of-type(odd){padding-left:10%}.caja div:nth-of-type(even){padding-right:10%}.caja b{font:700 34px/1.05 'Barlow Condensed',sans-serif;white-space:nowrap}.caja .cobra b{color:var(--ball)}
+.mov{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;text-align:left;padding:12px 18px;border-top:1px solid var(--line);font-size:17px}.mov small{grid-column:1/-1;font-size:14px;color:var(--soft)}.mov em{font-style:normal;font-weight:700;color:var(--ink)}.mov .mas{grid-column:1/-1;margin-top:6px}.mov.falta{background:var(--off);border:0}
+.campo input{font-weight:500}#hoja #entran>p{margin:14px 0 8px;font-weight:700}#hoja #reparto{min-height:22px;font-weight:600}
+.punto{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--court);margin-left:5px;vertical-align:2px}.oculto{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+.larga.caja{margin-top:16px}

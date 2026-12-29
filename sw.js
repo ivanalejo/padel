@@ -1,6 +1,6 @@
 // Guarda la app entera por versión: todos los archivos son siempre de la misma.
 // IMPORTANTE: subir V en cada cambio publicado; si no, los móviles siguen con la versión anterior.
-const V = 'padel-8';
+const V = 'padel-9';
 const APP = ['./', 'index.html', 'estilo.css', 'app.js', 'datos.js', 'logica.js', 'pistas.js', 'config.js', 'manifest.json', 'iconos/192.png', 'iconos/512.png'];
 const EXTRA = 'padel-extra'; // Firebase y letras: llevan la versión en la dirección
 
