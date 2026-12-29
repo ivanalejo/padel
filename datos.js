@@ -1,6 +1,8 @@
 // Guarda y sincroniza. Dos versiones con las mismas funciones: Firebase o modo prueba (localStorage).
 import { firebase as cfg } from './config.js';
 
+/* Un partido: { creada, por, dia, pista, a: [2 jugadores], b: [2 jugadores], sets: ['6-3', ...], fuera }. 'ext' es alguien de fuera.
+   Si sale de una quedada lleva su mismo id, para que no se apunte dos veces. */
 /* Una quedada: { n, creada, por, huecos: {hueco: quién}, votos: {uid: {hueco: true}}, luz: {hueco: bool}, sin: {hueco: true}, cierre }
    Los votos van por persona para que las reglas de Firestore dejen tocar solo los propios. */
 export async function abrir(avisar) {
@@ -32,7 +34,9 @@ function local(avisar) {
   try { bd = JSON.parse(localStorage.getItem(CLAVE)) || bd; } catch {}
   const emitir = () => {
     try { localStorage.setItem(CLAVE, JSON.stringify(bd)); } catch {}
+    bd.partidos ??= {};
     avisar({ fase: 'dentro', prueba: true, yo: bd.yo, miembros, ajustes: bd.ajustes,
+      partidos: Object.entries(bd.partidos).map(([id, p]) => ({ ...p, id })),
       quedadas: Object.entries(bd.quedadas).map(([id, q]) => ({ ...q, id })) });
   };
   emitir();
@@ -41,8 +45,10 @@ function local(avisar) {
     async paso(id, vale, cambios) { if (!vale(bd.quedadas[id])) throw { code: 'cambiado' }; aplicar(bd.quedadas[id], de(cambios, bd.quedadas[id])); emitir(); },
     async cambiar(id, cambios) { aplicar(bd.quedadas[id], cambios); emitir(); },
     async ajustar(id, cambios) { aplicar(bd.ajustes[id] ??= {}, cambios); emitir(); },
+    async partido(id, p) { if (bd.partidos[id] && bd.partidos[id].por !== p.por) throw { code: 'permission-denied' }; bd.partidos[id] = p; emitir(); },
+    async borrar(id) { delete bd.partidos[id]; emitir(); },
     ser(id) { bd.yo = id; emitir(); },
-    vaciar() { bd.quedadas = {}; emitir(); }
+    vaciar() { bd.quedadas = {}; bd.partidos = {}; emitir(); }
   };
 }
 
@@ -53,7 +59,7 @@ async function nube(avisar) {
   const db = F.initializeFirestore(app, { localCache: F.persistentLocalCache({ tabManager: F.persistentMultipleTabManager() }) });
   if (cfg.emulador) { A.connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true }); F.connectFirestoreEmulator(db, '127.0.0.1', 8080); }
   let e = {}, cortes = [];
-  const listo = () => e.miembros && e.quedadas && e.ajustes && avisar({ fase: 'dentro', ...e });
+  const listo = () => e.miembros && e.quedadas && e.ajustes && e.partidos && avisar({ fase: 'dentro', ...e });
   const soltar = () => { cortes.forEach(f => f()); cortes = []; };
   const fallo = err => { soltar(); avisar(err.code === 'permission-denied' ? { fase: 'sinpermiso', yo: e.yo } : { fase: 'error', error: err.code || err.message }); };
   function conectar() {
@@ -63,6 +69,9 @@ async function nube(avisar) {
     const oir = (ref, f) => cortes.push(F.onSnapshot(ref, s => { f(s); listo(); }, fallo));
     oir(F.doc(db, 'grupo', 'miembros'), s => { const g = s.data(); e.miembros = g && g.uids.map(id => ({ id, nombre: g.nombres?.[id] || 'Sin nombre' })); });
     oir(F.query(F.collection(db, 'quedadas'), F.orderBy('creada', 'desc'), F.limit(30)), s => e.quedadas = s.docs.map(d => ({ ...d.data(), id: d.id })));
+    // Si las reglas publicadas aún no conocen los partidos, el resto de la app sigue funcionando
+    cortes.push(F.onSnapshot(F.query(F.collection(db, 'partidos'), F.orderBy('creada', 'desc'), F.limit(400)),
+      s => { e.partidos = s.docs.map(d => ({ ...d.data(), id: d.id })); listo(); }, () => { e.partidos = []; e.sinPartidos = true; listo(); }));
     oir(F.collection(db, 'ajustes'), s => e.ajustes = Object.fromEntries(s.docs.map(d => [d.id, d.data()])));
   }
   A.onAuthStateChanged(auth, conectar);
@@ -82,6 +91,8 @@ async function nube(avisar) {
       t.update(r, ...args(de(cs, d.data())));
     }),
     cambiar: (id, cs) => F.updateDoc(F.doc(db, 'quedadas', id), ...args(cs)),
+    partido: (id, p) => F.setDoc(F.doc(db, 'partidos', id), p),
+    borrar: id => F.deleteDoc(F.doc(db, 'partidos', id)),
     ajustar: (id, cs) => { const o = {}; aplicar(o, cs); return F.setDoc(F.doc(db, 'ajustes', id), o, { merge: true }); }
   };
 }

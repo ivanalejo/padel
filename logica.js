@@ -43,3 +43,17 @@ export function conLuz(k, q) {
 }
 export const luz = si => si ? 'con luz' : 'sin luz';
 export const fin = k => +fecha(k) + 5400e3;
+
+/* ---------- Partidos ---------- */
+export const deFuera = p => [...p.a, ...p.b].includes('ext');
+const cifras = s => s.split('-').map(Number);
+const entero = ([x, y]) => Math.max(x, y) >= 6 && (Math.abs(x - y) >= 2 || Math.max(x, y) === 7);
+/* Sets ganados por cada lado y quién gana: 1 lado a, -1 lado b, 0 empate. A igualdad de sets deciden los juegos */
+export function marcador(sets) {
+  const r = sets.map(cifras), c = r.filter(entero), a = c.filter(([x, y]) => x > y).length, b = c.length - a;
+  return { a, b, gana: Math.sign(a - b || r.reduce((t, [x, y]) => t + x - y, 0)) };
+}
+export const porFecha = ps => [...ps].sort((x, y) => x.dia === y.dia ? y.creada - x.creada : x.dia < y.dia ? 1 : -1);
+/* Última quedada reservada que ya ha empezado y sigue sin resultado (durante tres días) */
+export const sinResultado = (quedadas, partidos, ahora) => historial(quedadas).find(q =>
+  fecha(q.cierre.k) <= ahora && +ahora - q.cierre.fin < 3 * 864e5 && !partidos.some(p => p.id === q.id));

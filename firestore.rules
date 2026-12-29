@@ -81,6 +81,33 @@ service cloud.firestore {
         && pasoBien(a, d);
     }
 
+    // ---- Partidos ----
+    // 'ext' es alguien de fuera del grupo. Quien apunta tiene que haber jugado.
+    function jugador(p) { return p == 'ext' || p in grupo().uids; }
+    function otro(x, y) { return x == 'ext' || x != y; }
+    function partidoBien(p) {
+      let j = p.a.concat(p.b);
+      return p.keys().hasAll(['creada', 'por', 'dia', 'pista', 'a', 'b', 'sets', 'fuera'])
+        && p.keys().hasOnly(['creada', 'por', 'dia', 'pista', 'a', 'b', 'sets', 'fuera'])
+        && p.por == yo() && p.creada is int && p.a.size() == 2 && p.b.size() == 2 && yo() in j
+        && jugador(j[0]) && jugador(j[1]) && jugador(j[2]) && jugador(j[3])
+        && otro(j[0], j[1]) && otro(j[0], j[2]) && otro(j[0], j[3]) && otro(j[1], j[2]) && otro(j[1], j[3]) && otro(j[2], j[3])
+        && p.fuera == ('ext' in j)
+        && p.sets is list && p.sets.size() >= 1 && p.sets.size() <= 5 && p.sets.join(',').matches('[0-7]-[0-7](,[0-7]-[0-7]){0,4}')
+        && p.pista in ['palomeras', 'valdebernardo', 'moratalaz', 'wilfred', 'canal', 'rozas', 'otra']
+        && p.dia.matches('20[0-9]{2}-[0-9]{2}-[0-9]{2}')
+        && timestamp.date(int(p.dia[0:4]), int(p.dia[5:7]), int(p.dia[8:10])).toMillis() < request.time.toMillis() + 7200000;
+    }
+    // Se corrige o se borra durante una semana, y solo quien lo apuntó
+    function aTiempo(p) { return p.creada <= request.time.toMillis() + 600000 && p.creada > request.time.toMillis() - 604800000; }
+    match /partidos/{id} {
+      allow read: if esMiembro();
+      allow create: if esMiembro() && id.matches('(p[0-9]{13}|q[0-9]{4,6})') && partidoBien(request.resource.data) && aTiempo(request.resource.data);
+      allow update: if esMiembro() && resource.data.por == yo() && aTiempo(resource.data)
+        && request.resource.data.creada == resource.data.creada && partidoBien(request.resource.data);
+      allow delete: if esMiembro() && resource.data.por == yo() && aTiempo(resource.data);
+    }
+
     // ---- Ajustes ----
     function texto(p, c, max) { return !(c in p) || (p[c] is string && p[c].size() <= max); }
     function pistaBien(d, id) {

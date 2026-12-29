@@ -12,7 +12,9 @@ const wa = t => 'https://wa.me/?text=' + encodeURIComponent(t + (E.prueba ? '' :
 const url = u => /^https?:\/\//.test(u || '') ? u : '';
 const mismoDia = (a, b) => L.clave(a) === L.clave(b);
 
-function aviso(t) { $('aviso').textContent = t; $('aviso').className = 'ver'; clearTimeout(aviso.t); aviso.t = setTimeout(() => $('aviso').className = '', 3500); }
+/* Con una hoja abierta el aviso va dentro de ella: si no, quedaría tapado */
+const cartel = $('aviso');
+function aviso(t) { ($('hoja').open ? $('hoja') : document.body).append(cartel); cartel.textContent = t; cartel.className = 'ver'; clearTimeout(aviso.t); aviso.t = setTimeout(() => cartel.className = '', 3500); }
 /* No se espera a la red: Firestore pinta al momento y sincroniza al volver la cobertura */
 const guardar = p => p?.catch?.(e => aviso({ 'permission-denied': 'Ya no se puede cambiar.', cambiado: 'Alguien lo acaba de cambiar. Míralo otra vez.', unavailable: 'Para esto necesitas cobertura.' }[e.code] || 'No se ha guardado. Prueba otra vez.'));
 const cierre = (k, pista, toca, luz) => ({ k, fin: L.fin(k), pista, toca, luz });
@@ -81,13 +83,38 @@ function vCerrada() {
   return `<div class="noche"><header><p class="estado ${res ? 'ok' : ''}">${res ? 'Reservado' : 'Pista sin reservar'}</p><h1>${L.mayus(L.dia(c.k))}, ${L.hora(c.k)}</h1>
     <p>${esc(p.nombre)}, ${L.luz(c.luz)}${precio ? `, ${esc(precio)} €` : ''}. ${esc(st)}</p>${bajas.length ? `<p><b>Se cae ${esc(L.lista(bajas))}.${res ? ' La pista sigue reservada.' : ''}</b></p>` : ''}</header>
   <div class="pista"><i class="n"></i><i class="s1"></i><i class="s2"></i><i class="c"></i>${E.miembros.map(m => `<div class="pl ${m.id === E.yo ? 'me' : ''} ${va(m) ? '' : 'no'}"><span>${va(m) ? esc(m.nombre[0]) : '?'}</span>${esc(m.nombre)}</div>`).join('')}${huecosLibres()}</div>
-  <div class="pie">${res ? `<a class="go" ${w}>Avisar por WhatsApp</a>`
+  <div class="pie">${res ? (L.sinResultado([q], E.partidos, new Date()) ? `<button class="go" id="resultado" data-a="apuntar" data-q="${q.id}">Apuntar resultado</button>` : `<a class="go" ${w}>Avisar por WhatsApp</a>`)
     : `${enlace ? `<a class="go" href="${esc(enlace)}" target="_blank" rel="noopener">Ir a reservar</a>` : ''}<button class="${enlace ? 'sec' : 'go'}" data-a="reservada">Ya está reservada</button>`}
     <div class="dos">${res ? '' : `<a class="sec" ${w}>WhatsApp</a>`}<button class="sec" data-a="opciones">Cambiar algo</button></div></div></div>`;
 }
-const vVacia = () => `<div class="noche"><header><h1>No hay partido a la vista</h1><p>Alguien tendrá que dar el primer paso.</p></header>
+const vVacia = () => `${pendiente()}<div class="noche"><header><h1>No hay partido a la vista</h1><p>Alguien tendrá que dar el primer paso.</p></header>
   <div class="pista"><i class="n"></i><i class="s1"></i><i class="s2"></i><i class="c"></i>${E.miembros.map(m => `<div class="pl no"><span>?</span>${esc(m.nombre)}</div>`).join('')}${huecosLibres()}</div>
   <div class="pie"><button class="go" data-a="proponer">Proponer días y horas</button></div></div>`;
+
+/* ---------- Partidos ---------- */
+const gente = ids => { const g = ids.filter(i => i !== 'ext').map(nombre), n = 2 - g.length; return n === 2 ? 'Dos de fuera' : g.join(' y ') + (n ? ' y otro' : ''); };
+const nomPista = id => id === 'otra' ? 'Otra pista' : pistas().find(p => p.id === id)?.nombre || '';
+const editable = p => p.por === E.yo && Date.now() - p.creada < 7 * 864e5;
+const fechaCorta = d => `${L.dia(d)}/${+d.slice(5, 7)}`;
+function titular(p, m) {
+  if (!m.gana) return 'Empate. Menudo rollo.';
+  const g = m.gana > 0 ? p.a : p.b, casa = g.filter(i => i !== 'ext');
+  if (!L.deFuera(p)) return `${gente(g)} mandan`;
+  return casa.length ? `${L.lista(casa.map(nombre))} ${casa.length > 1 ? 'ganan' : 'gana'} fuera` : 'Palo fuera de casa';
+}
+const pendiente = () => { const v = L.sinResultado(E.quedadas, E.partidos, new Date()); return v ? `<section class="foco"><h2>¿Cómo quedó lo del ${L.dia(v.cierre.k)}?</h2><p>${esc(nomPista(v.cierre.pista))}, a las ${L.hora(v.cierre.k)}</p><button class="go" id="resultado" data-a="apuntar" data-q="${v.id}">Apuntar resultado</button></section>` : ''; };
+function vPartidos() {
+  const [u, ...resto] = L.porFecha(E.partidos), falta = pendiente();
+  const fila = p => { const m = L.marcador(p.sets), t = (ids, g) => `<span class="${g ? 'gana' : ''}">${esc(gente(ids))}</span>`;
+    return `<button class="part" data-a="partido" data-id="${p.id}"><span class="quien">${t(p.a, m.gana > 0)}${t(p.b, m.gana < 0)}</span><span class="tantos">${p.sets.map(s => `<i>${s.replace('-', '<br>')}</i>`).join('')}</span><small>${fechaCorta(p.dia)}, ${esc(nomPista(p.pista))}${L.deFuera(p) ? '. Fuera de ranking' : ''}</small></button>`; };
+  let cab = `<div class="noche ultimo"><header><h1>Ni un partido apuntado</h1><p>${E.sinPartidos ? 'Falta publicar las reglas nuevas en Firebase.' : 'Aquí es donde se guarda quién manda.'}</p></header></div>`;
+  if (u) {
+    const m = L.marcador(u.sets), lado = (ids, n, g) => `<div class="lado ${g ? 'gana' : ''}"><b>${n}</b>${ids.map(i => `<span>${i === 'ext' ? 'De fuera' : esc(nombre(i))}</span>`).join('')}</div>`;
+    cab = `<button class="noche ultimo" data-a="partido" data-id="${u.id}"><h1>${esc(titular(u, m))}</h1><p>${L.mayus(fechaCorta(u.dia))}, ${esc(nomPista(u.pista))}${L.deFuera(u) ? '. No cuenta para el ranking' : ''}</p>
+      <div class="larga"><i class="n"></i><i class="s1"></i><i class="s2"></i>${lado(u.a, m.a, m.gana > 0)}${lado(u.b, m.b, m.gana < 0)}</div><div class="sets">${u.sets.map(s => `<span>${s}</span>`).join('')}</div></button>`;
+  }
+  return `${falta}${cab}${resto.length ? `<h2 class="tit ant">Anteriores</h2>${resto.map(fila).join('')}` : ''}${falta ? '' : '<div class="pie"><button class="go" id="apuntar" data-a="apuntar">Apuntar partido</button></div>'}`;
+}
 
 /* ---------- Pistas ---------- */
 const vPistas = () => `<header><h1>Reservas</h1><p>Siguiente turno: <b>${esc(nombre(L.turno(E.quedadas, E.miembros)))}</b></p></header>
@@ -111,8 +138,8 @@ function pintar() {
     return;
   }
   q = L.activa(E.quedadas, new Date());
-  $('app').innerHTML = tab === 'pistas' ? vPistas() : !q ? vVacia() : q.cierre ? vCerrada() : vVotar();
-  $('nav').innerHTML = [['quedada', 'Quedada'], ['pistas', 'Reservas']].map(([t, n]) => `<button id="nav-${t}" data-a="tab" data-t="${t}" ${t === tab ? 'aria-current="page"' : ''}>${n}</button>`).join('');
+  $('app').innerHTML = tab === 'pistas' ? vPistas() : tab === 'partidos' ? vPartidos() : !q ? vVacia() : q.cierre ? vCerrada() : vVotar();
+  $('nav').innerHTML = [['quedada', 'Quedada'], ['partidos', 'Partidos'], ['pistas', 'Reservas']].map(([t, n]) => `<button id="nav-${t}" data-a="tab" data-t="${t}" ${t === tab ? 'aria-current="page"' : ''}>${n}</button>`).join('');
   if (E.prueba) $('prueba').innerHTML = `<label>Prueba: eres <select id="ser">${E.miembros.map(m => `<option value="${m.id}" ${m.id === E.yo ? 'selected' : ''}>${esc(m.nombre)}</option>`).join('')}</select></label><button data-a="vaciar">Empezar de cero</button>`;
   if (foco) $(foco)?.focus({ preventScroll: true });
 }
@@ -168,6 +195,62 @@ function hQuien() {
   hoja(`<h2>¿Quién la ha reservado?</h2><p class="s">Cuenta para el turno.</p>${radios('por', opGente(), E.yo)}<button class="go">Marcar como reservada</button>`, f => { marcar(id, k, f.get('por')); });
 }
 const marcar = (id, k, por) => guardar(bd.paso(id, sinReservar(k), [[['cierre', 'reservada'], { por, el: Date.now() }]]));
+/* Quien apunta va siempre en el lado a. Con los cuatro basta con elegir pareja: la otra sale sola */
+function hPartido({ id, dia, pista, a = [], b = [], sets = [], creada }) {
+  const otros = E.miembros.filter(m => m.id !== E.yo), solos = E.miembros.length < 4, s = [...sets];
+  const fuera0 = solos || [...a, ...b].includes('ext'), con0 = a.find(i => i !== E.yo);
+  const G = ['6-0', '6-1', '6-2', '6-3', '6-4', '7-5', '7-6'], juegos = n => `<select name="${n}" id="m-${n}">${[0, 1, 2, 3, 4, 5, 6].map(x => `<option>${x}</option>`).join('')}</select>`;
+  hoja(`<h2>${creada ? 'Corregir partido' : 'Apuntar partido'}</h2>
+    ${solos ? '<p class="s">Mientras no estéis los cuatro de alta, los demás van como gente de fuera y no cuenta para el ranking.</p>' : `<label class="chip ancha"><input type="checkbox" name="fuera" ${fuera0 ? 'checked' : ''}><span>Con gente de fuera (Playtomic)</span></label>`}
+    ${otros.length ? '<p>Tu pareja</p>' : ''}<div class="ops tres" id="con">${[...otros, { id: 'ext', nombre: 'De fuera' }].map(m => `<label class="chip"><input type="radio" name="con" value="${m.id}" ${m.id === con0 ? 'checked' : ''}><span>${esc(m.nombre)}</span></label>`).join('')}</div>
+    <div id="contra"><p>¿Alguno del grupo en contra?</p><div class="ops tres">${otros.map(m => `<label class="chip"><input type="checkbox" name="contra" value="${m.id}" ${b.includes(m.id) ? 'checked' : ''}><span>${esc(m.nombre)}</span></label>`).join('')}</div></div>
+    <div class="tanteo" id="tanteo"></div>
+    <p>Set ganado</p><div class="horas">${G.map(g => `<button type="button" class="tecla" data-s="${g}">${g}</button>`).join('')}</div>
+    <p>Set perdido</p><div class="horas">${G.map(g => { const p = g.split('-').reverse().join('-'); return `<button type="button" class="tecla" data-s="${p}">${p}</button>`; }).join('')}</div>
+    <details><summary>Un set se quedó a medias</summary><div class="medias"><label>Vosotros ${juegos('mi')}</label><label>Ellos ${juegos('su')}</label><button type="button" class="tecla" data-s="medias">Añadir</button></div></details>
+    <div class="dos"><label class="campo">Pista<select name="pista" id="p-pista">${[...pistas(), { id: 'otra', nombre: 'Otra' }].map(p => `<option value="${p.id}" ${p.id === pista ? 'selected' : ''}>${esc(p.nombre)}</option>`).join('')}</select></label>
+      <label class="campo">Día<input type="date" name="dia" id="p-dia" required max="${L.clave(new Date())}" value="${dia}"></label></div>
+    <button class="go">Guardar</button>${creada ? '<button type="button" class="sec mal" id="borrar">Borrar partido</button>' : ''}`, () => {
+    const p = leer(), f = new FormData(form);
+    if (!p.con) { aviso('¿Con quién jugaste?'); return false; }
+    if (!s.length) { aviso('Falta el resultado.'); return false; }
+    guardar(bd.partido(id, { creada: creada || Date.now(), por: E.yo, dia: f.get('dia'), pista: f.get('pista'), a: p.a, b: p.b, sets: s, fuera: L.deFuera(p) }));
+    tab = 'partidos'; pintar();
+  });
+  const form = $('hoja').querySelector('form');
+  function leer() {
+    const f = new FormData(form), fuera = solos || f.has('fuera'), con = otros.length ? f.get('con') : 'ext';
+    const enContra = f.getAll('contra').filter(i => i !== con).slice(0, 2);
+    return { fuera, con, a: [E.yo, con || 'ext'], b: fuera ? [...enContra, 'ext', 'ext'].slice(0, 2) : otros.map(m => m.id).filter(i => i !== con) };
+  }
+  function ver() {
+    const p = leer();
+    $('con').hidden = !otros.length; $('contra').hidden = !p.fuera || !otros.length;
+    form.querySelector('[name=con][value=ext]').parentElement.hidden = !p.fuera;
+    form.querySelectorAll('[name=contra]').forEach(c => { c.parentElement.hidden = c.value === p.con; });
+    const el = !p.con ? 'Vosotros' : gente(p.a), ell = !p.con ? 'Ellos' : gente(p.b), m = L.marcador(s);
+    $('tanteo').innerHTML = [[el, 0, 1], [ell, 1, -1]].map(([t, i, g]) => `<div class="${s.length && m.gana === g ? 'gana' : ''}"><span>${esc(t)}</span>${s.map(x => `<b>${x.split('-')[i]}</b>`).join('')}</div>`).join('') + (s.length ? '<button type="button" data-s="quitar">Quitar el último set</button>' : '');
+  }
+  form.addEventListener('change', e => { if (e.target.name === 'fuera' && !e.target.checked && form.con.value === 'ext') form.querySelector('[name=con]:checked').checked = false; ver(); });
+  form.addEventListener('click', e => {
+    const t = e.target.closest('[data-s]')?.dataset.s; if (!t) return;
+    if (t === 'quitar') s.pop(); else if (s.length > 4) return aviso('Cinco sets como mucho.');
+    else if (t !== 'medias') s.push(t); else if (form.mi.value === '0' && form.su.value === '0') return aviso('Pon cuántos juegos llevabais.'); else s.push(`${form.mi.value}-${form.su.value}`);
+    ver();
+  });
+  if (creada) $('borrar').onclick = () => { if ($('borrar').dataset.ya) { $('hoja').close(); guardar(bd.borrar(id)); } else { $('borrar').dataset.ya = 1; $('borrar').textContent = 'Toca otra vez para borrarlo'; } };
+  ver();
+}
+function apuntar(idq) {
+  const v = E.quedadas.find(x => x.id === idq);
+  if (!v) return hPartido({ id: 'p' + Date.now(), dia: L.clave(new Date()), pista: L.porFecha(E.partidos)[0]?.pista || 'palomeras' });
+  const baja = E.miembros.some(m => !L.voto(v, m.id, v.cierre.k));
+  hPartido({ id: v.id, dia: v.cierre.k.slice(0, 10), pista: v.cierre.pista, a: baja ? [E.yo] : [], b: baja ? ['ext'] : [] });
+}
+function hVer(id) {
+  const p = E.partidos.find(x => x.id === id); if (editable(p)) return hPartido(p);
+  hoja(`<h2>${esc(titular(p, L.marcador(p.sets)))}</h2><p>${esc(gente(p.a))} contra ${esc(gente(p.b))}: ${p.sets.join(', ')}</p><p class="s">Lo apuntó ${esc(nombre(p.por))}. Solo quien lo apunta puede corregirlo, y durante una semana.</p>`);
+}
 function hPista(id) {
   const p = pistas().find(x => x.id === id), campo = (n, t, tipo, ej) => `<label class="campo">${t}<input id="p-${n}" name="${n}" type="${tipo}" value="${esc(p[n])}" placeholder="${ej}" ${tipo === 'number' ? 'step="0.01" min="0" inputmode="decimal"' : ''}></label>`;
   hoja(`<h2>${esc(p.nombre)}</h2>${campo('precio', 'Precio sin luz (€)', 'number', '')}${campo('precioLuz', 'Precio con luz (€), si cambia', 'number', '')}${campo('distancia', 'Distancia', 'text', '15 min en coche')}${campo('enlace', 'Enlace de reserva', 'url', 'https://').replace('type="url"', 'type="url" pattern="https://.+" title="Tiene que empezar por https://"')}
@@ -185,6 +268,7 @@ const acciones = {
   votar: d => { guardar(bd.cambiar(q.id, [[['votos', E.yo, d.k], L.voto(q, E.yo, d.k) ? undefined : true]])); },
   luz: d => guardar(bd.cambiar(q.id, [[['luz', d.k], !!d.v]])),
   quitar: d => guardar(bd.paso(q.id, x => !Object.values(x.votos || {}).some(v => v[d.k]), [[['huecos', d.k], undefined], [['luz', d.k], undefined], [['sin', d.k], undefined]])),
+  apuntar: d => apuntar(d.q), partido: d => hVer(d.id),
   proponer: d => hProponer(d.d), cerrar: hCerrar, opciones: hOpciones, pista: d => hPista(d.id), apertura: hApertura,
   reservada: () => q.cierre.toca === E.yo ? marcar(q.id, q.cierre.k, E.yo) : hQuien(),
   planb: d => { const c = q.cierre; $('hoja').close(); guardar(bd.paso(q.id, x => sinReservar(c.k)(x) && votado(x, d.k), [[['cierre'], cierre(d.k, c.pista, c.toca, L.conLuz(d.k, q))], [['sin', c.k], true]])); },

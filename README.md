@@ -15,10 +15,11 @@ PWA sin build. Con `config.js` vacío funciona en modo prueba y guarda solo en e
 Los correos y teléfonos no van en el código. Quien no esté en `grupo/miembros` no puede leer ni escribir nada. Con menos de 4 altas la app funciona igual: "todos" son los que haya.
 
 ## Publicar un cambio
-Subir el número de `V` en `sw.js`. Sin eso, los móviles siguen con la versión anterior.
+Si cambian las reglas, publicarlas en la consola **antes** de subir el código. Subir el número de `V` en `sw.js`. Sin eso, los móviles siguen con la versión anterior.
 
 ## Datos en Firestore
 - `quedadas/{id}`: `huecos` (día y hora, y quién lo propuso), `votos.{uid}`, `luz`, `sin` (huecos descartados por falta de pista) y `cierre` (hora, pista, luz, a quién le toca y, si está reservada, quién y cuándo).
+- `partidos/{id}`: `a` y `b` (dos jugadores por lado; `ext` es alguien de fuera), `sets`, `dia`, `pista`, `fuera`, `por` y `creada`. Si sale de una quedada, lleva su mismo id.
 - `ajustes/pistas` y `ajustes/reserva`: precios, enlaces y apertura de reservas.
 - El turno y el historial se calculan a partir de `quedadas`; no se guardan aparte.
 
@@ -26,4 +27,5 @@ Subir el número de `V` en `sw.js`. Sin eso, los móviles siguen con la versión
 - Cada uno solo toca sus votos. Solo se elige una hora votada por todos y no jugada.
 - Con la pista reservada no se cambia ni la hora ni la pista sin anular antes. Pasado el partido, no se toca nada.
 - Pista, turno y reserva los puede marcar cualquiera del grupo, a propósito.
+- Un partido lo apunta quien lo ha jugado, y solo esa persona lo corrige o borra, durante una semana.
 - Las pistas válidas están en `pistas.js` y en `firestore.rules`: si se añade una, va en los dos.
