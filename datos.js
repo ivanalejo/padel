@@ -7,7 +7,7 @@ import { firebase as cfg } from './config.js';
    Los votos van por persona para que las reglas de Firestore dejen tocar solo los propios. */
 /* Un gasto: { tipo: 'pista'|'cerves', cents, paga, entre: [uids], dia, nota, apuesta, por, creada, editada? }.
    La pista de una quedada o de un partido lleva su mismo id: así no se apunta dos veces y se sabe el resultado si se la jugaron.
-   Un pago: { de, a, n, cents, creada, por } con id de_a_n. Lo marca cualquiera de los dos y cuenta al momento. */
+   Un pago: { de, a, n, cents, creada, por, deshecho?, deshizo? } con id de_a_n. Lo marca cualquiera de los dos y cuenta al momento. No se borra. */
 const LISTAS = ['partidos', 'gastos', 'pagos'];
 export async function abrir(avisar) {
   return cfg.apiKey ? nube(avisar) : local(avisar);
@@ -50,6 +50,7 @@ function local(avisar) {
     async cambiar(id, cambios) { aplicar(bd.quedadas[id], cambios); emitir(); },
     async ajustar(id, cambios) { aplicar(bd.ajustes[id] ??= {}, cambios); emitir(); },
     async poner(l, id, d) { const x = bd[l][id]; if (x && (x.por !== d.por || !d.editada)) throw { code: 'permission-denied' }; bd[l][id] = d; emitir(); },
+    async deshacer(id, d) { if (bd.pagos[id].deshecho) throw { code: 'permission-denied' }; Object.assign(bd.pagos[id], d); emitir(); },
     async borrar(l, id) { delete bd[l][id]; emitir(); },
     ser(id) { bd.yo = id; emitir(); },
     vaciar() { bd.quedadas = {}; LISTAS.forEach(l => { bd[l] = {}; }); emitir(); }
@@ -97,6 +98,7 @@ async function nube(avisar) {
     }),
     cambiar: (id, cs) => F.updateDoc(F.doc(db, 'quedadas', id), ...args(cs)),
     poner: (l, id, d) => F.setDoc(F.doc(db, l, id), d),
+    deshacer: (id, d) => F.updateDoc(F.doc(db, 'pagos', id), d),
     borrar: (l, id) => F.deleteDoc(F.doc(db, l, id)),
     ajustar: (id, cs) => { const o = {}; aplicar(o, cs); return F.setDoc(F.doc(db, 'ajustes', id), o, { merge: true }); }
   };

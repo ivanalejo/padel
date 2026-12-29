@@ -51,3 +51,4 @@ dialog #aviso{top:16px;bottom:auto}
 .mov{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;text-align:left;padding:12px 18px;border-top:1px solid var(--line);font-size:17px}.mov small{grid-column:1/-1;font-size:14px;color:var(--soft)}.mov em{font-style:normal;font-weight:700;color:var(--ink)}.mov .mas{grid-column:1/-1;margin-top:6px}.mov.falta{background:var(--off);border:0}
 .campo input{font-weight:500}#hoja #entran>p{margin:14px 0 8px;font-weight:700}#hoja #reparto{min-height:22px;font-weight:600}
 .larga.caja{margin-top:16px}
+.mov.nulo b{text-decoration:line-through;color:var(--soft)}

@@ -129,10 +129,10 @@ function vCuentas() {
   const suma = ps => ps.reduce((n, p) => n + p.cents, 0), hechos = L.liquidados(E.gastos, E.pagos, E.partidos, ya);
   const frase = debo.length ? `${debo.length > 1 ? 'Debes' : 'Le debes'} ${L.euros(suma(debo))}${debo.length > 1 ? '' : ' a ' + nombre(debo[0].a)}` : cobro.length ? `${cobro.length > 1 ? 'Te deben' : nombre(cobro[0].de) + ' te debe'} ${L.euros(suma(cobro))}` : 'Estás en paz';
   const nota = E.gastos.some(g => L.asumen(g, E.partidos, ya).juego) ? 'Hay una pista en juego: falta el resultado.' : debo.length || cobro.length ? '' : faltan.length ? 'Los demás aún tienen cosas pendientes.' : 'Nadie debe nada a nadie.';
-  const v = L.sinGasto(E.quedadas, E.partidos, E.gastos, ya)[0];
+  const v = L.sinGasto(E.quedadas, E.partidos, E.gastos, ya).find(x => !E.gastos.some(g => g.tipo === 'pista' && g.dia === x.dia));
   const movs = [...E.gastos.map(g => ({ t: g.creada, d: g.dia, g })), ...E.pagos.map(p => ({ t: p.creada, d: L.clave(new Date(p.creada)), p }))].sort((a, b) => a.d === b.d ? b.t - a.t : a.d < b.d ? 1 : -1);
   const fila = ({ g, p, d }) => {
-    if (p) return `<button class="mov" data-a="pago" data-id="${p.id}"><b>${esc(nombre(p.de))} pagó a ${esc(nombre(p.a))}</b><b>${L.euros(p.cents)}</b><small>${L.mayus(fechaCorta(d))}</small></button>`;
+    if (p) return `<button class="mov ${p.deshecho ? 'nulo' : ''}" data-a="pago" data-id="${p.id}"><b>${esc(nombre(p.de))} pagó a ${esc(nombre(p.a))}</b><b>${L.euros(p.cents)}</b><small>${L.mayus(fechaCorta(d))}${p.deshecho ? `. Deshecho por ${esc(nombre(p.deshizo))}` : ''}</small></button>`;
     const x = L.asumen(g, E.partidos, ya);
     return `<button class="mov" data-a="gasto" data-id="${g.id}"><b>${esc(nomGasto(g))}</b><b>${L.euros(g.cents)}</b><small>${L.mayus(fechaCorta(d))}. Pagó ${esc(nombre(g.paga))}. ${x.juego ? '<em>En juego</em>' : x.perdida ? `Os la jugasteis: la asumen ${esc(L.lista(x.quien.map(nombre)))}` : hechos.has(g.id) ? 'Liquidado' : `Entre ${x.quien.length}`}${x.perdida && hechos.has(g.id) ? '. Liquidado' : ''}</small></button>`;
   };
@@ -244,7 +244,7 @@ function hPartido({ id, dia, pista, a = [], b = [], sets = [], creada }) {
     if (!s.length) { aviso('Falta el resultado.'); return false; }
     const nuevo = { creada: creada || Date.now(), por: E.yo, dia: f.get('dia'), pista: f.get('pista'), a: p.a, b: p.b, sets: s, fuera: L.deFuera(p), ...(creada ? { editada: Date.now() } : {}) };
     if (!avisado && E.partidos.some(x => x.id !== id && L.mismos(x, nuevo))) { avisado = true; aviso('Ese día ya hay un partido con la misma gente. Si es otro, toca Guardar otra vez.'); return false; }
-    guardar(bd.poner('partidos', id, nuevo));
+    guardar(bd.poner('partidos', !creada && L.suQuedada(nuevo, E.quedadas, E.partidos, new Date())?.id || id, nuevo));
     tab = 'partidos'; pintar();
   });
   const form = $('hoja').querySelector('form');
@@ -294,7 +294,7 @@ function hGasto(g, v) {
     <label class="chip ancha" id="jugada"><input type="checkbox" name="apuesta" ${g?.apuesta ? 'checked' : ''}><span>Nos la jugamos: paga quien pierda</span></label>
     <div id="entran"><p>Quiénes entran</p><div class="ops">${E.miembros.map(m => marca(m.id, !g || g.entre.includes(m.id))).join('')}</div></div>
     <p class="s" id="reparto" aria-live="polite"></p>
-    <div class="dos"><label class="campo">Día<input type="date" name="dia" id="p-dia" required value="${g?.dia || L.clave(new Date())}"></label><label class="campo">Nota (opcional)<input name="nota" id="p-nota" maxlength="40" autocomplete="off" value="${esc(g?.nota)}"></label></div>
+    <div class="dos"><label class="campo">Día<input type="date" name="dia" id="p-dia" required max="${L.clave(new Date((g?.creada || Date.now()) + 29 * 864e5))}" value="${g?.dia || L.clave(new Date())}"></label><label class="campo">Nota (opcional)<input name="nota" id="p-nota" maxlength="40" autocomplete="off" value="${esc(g?.nota)}"></label></div>
     <button class="go">Guardar</button>${g ? '<button type="button" class="sec mal" id="borrar">Borrar gasto</button>' : ''}`, () => {
     const n = leer();
     if (!n.cents) { aviso('Pon cuánto ha costado.'); return false; }
@@ -334,11 +334,11 @@ function hGasto(g, v) {
   proponer(opciones.find(o => o.id === v)); ver();
 }
 function hVerGasto(id) {
-  const g = E.gastos.find(x => x.id === id), x = L.asumen(g, E.partidos, new Date()), mio = editable(g), m = E.quedadas.find(v => v.id === id);
+  const g = E.gastos.find(x => x.id === id), x = L.asumen(g, E.partidos, new Date()), mio = g.por === E.yo && L.corregible(g, new Date()), m = E.quedadas.find(v => v.id === id);
   hoja(`<h2>${esc(nomGasto(g))}, ${L.euros(g.cents)}</h2><p>Pagó ${esc(nombre(g.paga))} el ${fechaCorta(g.dia)}.</p>
-    <p>${x.juego ? 'Está en juego: lo asume la pareja que pierda. Si en una semana no hay resultado, se reparte entre todos.' : `${x.perdida ? 'Os la jugasteis. ' : ''}${x.quien.length > 1 ? 'Lo asumen' : 'Lo asume'} ${esc(L.lista(x.quien.map(nombre)))}${x.quien.length > 1 ? `, ${L.euros(L.parte(g.cents, x.quien))} cada uno` : ''}.${g.apuesta && !x.perdida ? ' El partido quedó sin resultado.' : ''}`}</p>
-    <p class="s">Lo apuntó ${esc(nombre(g.por))}${g.editada ? ` y lo corrigió el ${fechaCorta(L.clave(new Date(g.editada)))}` : ''}.${mio ? '' : ' Solo quien lo apunta puede corregirlo, y durante una semana.'}</p>
-    ${x.juego && m?.cierre && L.fecha(m.cierre.k) <= new Date() ? `<button type="button" class="go" data-a="resultadoDe" data-q="${id}">Apuntar resultado</button>` : ''}${mio ? `<button type="button" class="sec" data-a="corregirGasto" data-id="${id}">Corregir o borrar</button>` : ''}`);
+    <p>${x.juego ? 'Está en juego: lo asume la pareja que pierda. Si en una semana no hay resultado, se reparte entre todos.' : `${x.perdida ? 'Os la jugasteis. ' : ''}${x.quien.length > 1 ? 'Lo asumen' : 'Lo asume'} ${esc(L.lista(x.quien.map(nombre)))}${x.quien.length > 1 ? `, ${L.euros(L.parte(g.cents, x.quien))} cada uno` : ''}.${g.apuesta && !x.perdida ? ` ${E.partidos.some(p => p.id === id) ? 'El partido no se terminó.' : 'Os la jugasteis, pero nadie apuntó el resultado.'}` : ''}`}</p>
+    <p class="s">Lo apuntó ${esc(nombre(g.por))}${g.editada ? ` y lo corrigió el ${fechaCorta(L.clave(new Date(g.editada)))}` : ''}.${mio ? '' : ' Solo quien lo apunta puede corregirlo, hasta una semana después de jugar.'}</p>
+    ${g.apuesta && !E.partidos.some(p => p.id === id) && m?.cierre && L.fecha(m.cierre.k) <= new Date() ? `<button type="button" class="go" data-a="resultadoDe" data-q="${id}">Apuntar resultado</button>` : ''}${mio ? `<button type="button" class="sec" data-a="corregirGasto" data-id="${id}">Corregir o borrar</button>` : ''}`);
 }
 /* Con marcarlo uno de los dos basta. Van numerados: si lo marcan los dos a la vez, solo entra uno */
 function pagar({ de, p: a, c }) {
@@ -346,12 +346,12 @@ function pagar({ de, p: a, c }) {
   aviso(`Apuntado: ${nombre(de)} pagó ${L.euros(+c)} a ${nombre(a)}.`);
   guardar(bd.poner('pagos', `${de}_${a}_${n}`, { de, a, n, cents: +c, creada: Date.now(), por: E.yo }), 'Ese pago ya estaba apuntado.');
 }
-/* Quien paga o quien cobra puede deshacerlo durante una semana: el pago desaparece y vuelve la deuda */
+/* Quien paga o quien cobra puede deshacerlo durante una semana: vuelve la deuda y el pago queda tachado */
 function hVerPago(id) {
-  const p = E.pagos.find(x => x.id === id), mio = [p.de, p.a].includes(E.yo), puede = mio && Date.now() - p.creada < 7 * 864e5;
-  hoja(`<h2>${esc(nombre(p.de))} pagó ${L.euros(p.cents)} a ${esc(nombre(p.a))}</h2><p class="s">Lo apuntó ${esc(nombre(p.por))} el ${fechaCorta(L.clave(new Date(p.creada)))}. ${puede ? 'Si fue un error, lo puedes deshacer durante una semana y vuelve la deuda.' : mio ? 'Ha pasado más de una semana y ya no se puede deshacer.' : `Solo lo pueden deshacer ${esc(nombre(p.de))} o ${esc(nombre(p.a))}.`}</p>
+  const p = E.pagos.find(x => x.id === id), mio = [p.de, p.a].includes(E.yo), puede = mio && !p.deshecho && Date.now() - p.creada < 7 * 864e5;
+  hoja(`<h2>${esc(nombre(p.de))} pagó ${L.euros(p.cents)} a ${esc(nombre(p.a))}</h2><p class="s">Lo apuntó ${esc(nombre(p.por))} el ${fechaCorta(L.clave(new Date(p.creada)))}. ${p.deshecho ? `Lo deshizo ${esc(nombre(p.deshizo))} el ${fechaCorta(L.clave(new Date(p.deshecho)))} y no cuenta.` : puede ? 'Si fue un error, lo puedes deshacer durante una semana y vuelve la deuda.' : mio ? 'Ha pasado más de una semana y ya no se puede deshacer.' : `Solo lo pueden deshacer ${esc(nombre(p.de))} o ${esc(nombre(p.a))}.`}</p>
     ${puede ? '<button type="button" class="sec mal" id="borrar">Fue un error, deshacerlo</button>' : ''}`);
-  if (puede) $('borrar').onclick = () => { if ($('borrar').dataset.ya) { $('hoja').close(); guardar(bd.borrar('pagos', id)); aviso('Pago deshecho. Vuelve la deuda.'); } else { $('borrar').dataset.ya = 1; $('borrar').textContent = 'Toca otra vez para deshacerlo'; } };
+  if (puede) $('borrar').onclick = () => { if ($('borrar').dataset.ya) { $('hoja').close(); guardar(bd.deshacer(id, { deshecho: Date.now(), deshizo: E.yo })); aviso('Pago deshecho. Vuelve la deuda.'); } else { $('borrar').dataset.ya = 1; $('borrar').textContent = 'Toca otra vez para deshacerlo'; } };
 }
 function hPista(id) {
   const p = pistas().find(x => x.id === id), campo = (n, t, tipo, ej) => `<label class="campo">${t}<input id="p-${n}" name="${n}" type="${tipo}" value="${esc(p[n])}" placeholder="${ej}" ${tipo === 'number' ? 'step="0.01" min="0" inputmode="decimal"' : ''}></label>`;

@@ -121,16 +121,16 @@ service cloud.firestore {
 
     // ---- Cuentas ----
     // Los saldos no se guardan: salen de los gastos y de los pagos. Importes en céntimos enteros.
-    function diaBien(d, dias) {
-      return d.matches('20[0-9]{2}-[0-9]{2}-[0-9]{2}')
-        && timestamp.date(int(d[0:4]), int(d[5:7]), int(d[8:10])).toMillis() < request.time.toMillis() + dias * 86400000;
-    }
+    function diaMs(d) { return timestamp.date(int(d[0:4]), int(d[5:7]), int(d[8:10])).toMillis(); }
+    // Se corrige o se borra hasta una semana después de jugar o de apuntarlo, lo que sea más tarde.
+    // El día no puede pasar de un mes desde el alta: no sirve para alargar el plazo sin fin
+    function corregible(g) { return aTiempo(g) || diaMs(g.dia) + 691200000 > request.time.toMillis(); }
     function gastoBien(g, id) {
       return g.keys().hasAll(['tipo', 'cents', 'paga', 'entre', 'dia', 'nota', 'apuesta', 'por', 'creada'])
         && g.keys().hasOnly(['tipo', 'cents', 'paga', 'entre', 'dia', 'nota', 'apuesta', 'por', 'creada', 'editada'])
         && g.por == yo() && g.creada is int && g.cents is int && g.cents > 0 && g.cents <= 20000
         && g.paga in grupo().uids && g.entre is list && g.entre.size() > 0 && g.entre.toSet().size() == g.entre.size() && g.entre.toSet().hasOnly(grupo().uids)
-        && g.nota is string && g.nota.size() <= 40 && diaBien(g.dia, 60) && g.apuesta is bool
+        && g.nota is string && g.nota.size() <= 40 && g.dia.matches('20[0-9]{2}-[0-9]{2}-[0-9]{2}') && diaMs(g.dia) < g.creada + 2592000000 && g.apuesta is bool
         && (g.tipo == 'pista' || (g.tipo == 'cerves' && id.matches('g.*')))
         // Jugarse la pista: los cuatro, y en una pista de la que se pueda saber el resultado
         && (!g.apuesta || (g.tipo == 'pista' && g.entre.size() == 4 && !id.matches('g.*')));
@@ -144,14 +144,14 @@ service cloud.firestore {
     match /gastos/{id} {
       allow read: if esMiembro();
       allow create: if esMiembro() && gastoBien(request.resource.data, id) && !('editada' in request.resource.data) && aTiempo(request.resource.data) && pistaDe(id);
-      allow update: if esMiembro() && resource.data.por == yo() && aTiempo(resource.data)
+      allow update: if esMiembro() && resource.data.por == yo() && corregible(resource.data)
         && request.resource.data.creada == resource.data.creada && gastoBien(request.resource.data, id)
         && request.resource.data.editada is int && request.resource.data.editada >= resource.data.creada && request.resource.data.editada <= request.time.toMillis() + 600000;
-      allow delete: if esMiembro() && resource.data.por == yo() && aTiempo(resource.data);
+      allow delete: if esMiembro() && resource.data.por == yo() && corregible(resource.data);
     }
 
     // Un pago lo marca quien paga o quien cobra y cuenta al momento. Va numerado: si lo marcan los dos a la vez, solo entra uno.
-    // No se cambia; cualquiera de los dos lo puede deshacer durante una semana.
+    // No se cambia ni se borra. Cualquiera de los dos lo puede deshacer una vez, durante una semana, y queda en el historial.
     match /pagos/{id} {
       allow read: if esMiembro();
       allow create: if esMiembro()
@@ -163,8 +163,11 @@ service cloud.firestore {
         && request.resource.data.creada is int && aTiempo(request.resource.data)
         && request.resource.data.n is int && request.resource.data.n > 0
         && id == request.resource.data.de + '_' + request.resource.data.a + '_' + string(request.resource.data.n);
-      allow update: if false;
-      allow delete: if esMiembro() && yo() in [resource.data.de, resource.data.a] && aTiempo(resource.data);
+      allow update: if esMiembro() && yo() in [resource.data.de, resource.data.a] && aTiempo(resource.data) && !('deshecho' in resource.data)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['deshecho', 'deshizo'])
+        && request.resource.data.deshizo == yo() && request.resource.data.deshecho is int
+        && request.resource.data.deshecho >= resource.data.creada && request.resource.data.deshecho <= request.time.toMillis() + 600000;
+      allow delete: if false;
     }
 
     // ---- Ajustes ----

@@ -21,7 +21,7 @@ Si cambian las reglas, publicarlas en la consola **antes** de subir el código. 
 - `quedadas/{id}`: `huecos` (día y hora, y quién lo propuso), `votos.{uid}`, `luz`, `sin` (huecos descartados por falta de pista) y `cierre` (hora, pista, luz, a quién le toca y, si está reservada, quién y cuándo).
 - `partidos/{id}`: `a` y `b` (dos jugadores por lado; `ext` es alguien de fuera), `sets`, `dia`, `pista`, `fuera`, `por`, `creada` y, si se corrige, `editada`. Si sale de una quedada, lleva su mismo id.
 - `gastos/{id}`: `tipo` (pista o cerves), `cents` (céntimos enteros), `paga`, `entre`, `dia`, `nota`, `apuesta`, `por`, `creada` y, si se corrige, `editada`. La pista de una quedada o de un partido lleva su mismo id.
-- `pagos/{de_a_n}`: `de`, `a`, `n`, `cents`, `creada` y `por`. Cuenta al momento.
+- `pagos/{de_a_n}`: `de`, `a`, `n`, `cents`, `creada`, `por` y, si se deshace, `deshecho` y `deshizo`. Cuenta al momento; deshecho, deja de contar pero no se borra.
 - Los saldos, los pagos que faltan y lo liquidado se calculan en `logica.js`; no se guardan.
 - `ajustes/pistas` y `ajustes/reserva`: precios, enlaces y apertura de reservas.
 - El turno y el historial se calculan a partir de `quedadas`; no se guardan aparte.
@@ -33,8 +33,9 @@ Si cambian las reglas, publicarlas en la consola **antes** de subir el código. 
 - Un partido lo apunta quien lo ha jugado, y solo esa persona lo corrige o borra, durante una semana.
 - Un partido está terminado cuando alguien gana dos sets; si no, queda sin terminar y no cuenta para el ranking. Se deduce de `sets`, no se guarda aparte.
 - Un partido no necesita quedada ni reserva en la app para contar.
-- La pista de una quedada o de un partido solo se apunta una vez. Un gasto lo corrige o borra quien lo apuntó, durante una semana.
-- Un pago lo marca quien paga o quien cobra, sin confirmación. No se cambia; cualquiera de los dos puede deshacerlo durante una semana.
+- La pista de una quedada o de un partido solo se apunta una vez. Un gasto lo corrige o borra quien lo apuntó, hasta una semana después de jugar o de apuntarlo.
+- Un partido suelto entre los cuatro, el mismo día que una quedada sin resultado, se guarda como el de esa quedada.
+- Un pago lo marca quien paga o quien cobra, sin confirmación. No se cambia ni se borra; cualquiera de los dos puede deshacerlo durante una semana y queda tachado.
 - Las reglas no pueden sumar gastos, así que no comprueban que un pago sea igual a la deuda. El grupo se fía.
 - Si se juegan la pista (opcional), la asume la pareja que pierde. Sin resultado no cuenta; a la semana, o si no se termina, se reparte entre todos.
 - Las pistas válidas están en `pistas.js` y en `firestore.rules`: si se añade una, va en los dos.

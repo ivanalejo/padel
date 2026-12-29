@@ -90,7 +90,7 @@ function cargar(s, g, partidos, ahora) {
 export function saldos(miembros, gastos, pagos, partidos, ahora) {
   const s = Object.fromEntries(miembros.map(m => [m.id, 0]));
   gastos.forEach(g => cargar(s, g, partidos, ahora));
-  pagos.forEach(p => mover(s, p.a, p.de, p.cents));
+  pagos.forEach(p => { if (!p.deshecho) mover(s, p.a, p.de, p.cents); });
   return s;
 }
 /* Mínimos pagos: primero los saldos opuestos exactos; después, quien más debe paga a quien más tiene que cobrar.
@@ -105,7 +105,7 @@ export function liquidar(saldo) {
 /* Gastos ya liquidados: después de ellos, todos estuvieron a cero a la vez */
 export function liquidados(gastos, pagos, partidos, ahora) {
   const s = {}, hechos = new Set(); let abiertos = [];
-  const pasos = [...gastos.map(g => ({ t: g.creada, g })), ...pagos.map(p => ({ t: p.creada, p }))].sort((a, b) => a.t - b.t);
+  const pasos = [...gastos.map(g => ({ t: g.creada, g })), ...pagos.filter(p => !p.deshecho).map(p => ({ t: p.creada, p }))].sort((a, b) => a.t - b.t);
   for (const { g, p } of pasos) {
     if (p) mover(s, p.a, p.de, p.cents);
     else if (!asumen(g, partidos, ahora).juego) { cargar(s, g, partidos, ahora); abiertos.push(g.id); }
@@ -114,6 +114,11 @@ export function liquidados(gastos, pagos, partidos, ahora) {
   return hechos;
 }
 export const repetido = (g, x) => g.dia === x.dia && g.tipo === x.tipo && (g.tipo === 'pista' || g.cents === x.cents);
+/* Un partido suelto entre los cuatro, el mismo día que una quedada ya empezada y sin resultado, es el de esa quedada */
+export const suQuedada = (p, quedadas, partidos, ahora) => deFuera(p) ? undefined
+  : quedadas.find(q => q.cierre?.k.slice(0, 10) === p.dia && fecha(q.cierre.k) <= ahora && !partidos.some(x => x.id === q.id));
+/* Un gasto se corrige hasta una semana después de jugar o de apuntarlo, lo que sea más tarde */
+export const corregible = (g, ahora) => +ahora < Math.max(g.creada + 7 * 864e5, +fecha(g.dia) + 8 * 864e5);
 /* Pistas de las dos últimas semanas sin gasto apuntado: quedadas reservadas y partidos, la última primero */
 export function sinGasto(quedadas, partidos, gastos, ahora) {
   const r = new Map();
