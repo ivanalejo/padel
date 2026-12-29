@@ -1,0 +1,44 @@
+// Cálculos sin pantalla. Un hueco es 'AAAA-MM-DDTHH:MM' en hora local.
+const DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
+const dos = n => String(n).padStart(2, '0');
+export const fecha = k => { const [a, m, d, h = 0, n = 0] = k.split(/[-T:]/).map(Number); return new Date(a, m - 1, d, h, n); };
+export const clave = f => `${f.getFullYear()}-${dos(f.getMonth() + 1)}-${dos(f.getDate())}`;
+export const dia = k => { const f = fecha(k); return `${DIAS[f.getDay()]} ${f.getDate()}`; };
+export const hora = k => k.slice(11);
+export const cuando = k => `${dia(k)} a las ${hora(k)}`;
+export const lista = xs => xs.length < 2 ? xs.join('') : xs.slice(0, -1).join(', ') + ' y ' + xs.at(-1);
+export const mayus = s => s[0].toUpperCase() + s.slice(1);
+
+/* Momento en que abre la reserva de un hueco */
+export function apertura(k, aj = {}) {
+  const f = fecha(k.slice(0, 10)); f.setDate(f.getDate() - (aj.dias ?? 7));
+  const [h, m] = (aj.hora || '00:00').split(':').map(Number); f.setHours(h, m); return f;
+}
+/* Huecos futuros con sus votos, por orden */
+export function huecos(q, miembros, ahora) {
+  return Object.entries(q.huecos || {}).filter(([k]) => fecha(k) > ahora).sort(([a], [b]) => a < b ? -1 : 1).map(([k, h]) => {
+    const van = miembros.filter(m => h.v?.[m.id]);
+    return { k, van, luz: conLuz(k, h), faltan: miembros.filter(m => !h.v?.[m.id]) };
+  });
+}
+/* Quedada en marcha: la más reciente que no se haya jugado ni quedado sin huecos */
+export function activa(quedadas, ahora) {
+  const q = [...quedadas].sort((a, b) => b.creada - a.creada)[0];
+  if (!q) return null;
+  const ks = q.cierre ? [q.cierre.k] : Object.keys(q.huecos || {});
+  return ks.some(k => fin(k) > +ahora) ? q : null;
+}
+/* Reservas hechas, la última primero */
+export const historial = quedadas => quedadas.filter(q => q.cierre?.reservada).sort((a, b) => a.cierre.k < b.cierre.k ? 1 : -1);
+/* A quién le toca: quien lleva más tiempo sin reservar. Sin reservas previas, por orden */
+export function turno(quedadas, miembros) {
+  const h = historial(quedadas), hace = m => { const i = h.findIndex(q => q.cierre.reservada.por === m.id); return i < 0 ? Infinity : i; };
+  return miembros.reduce((a, m) => hace(m) > hace(a) ? m : a, miembros[0])?.id;
+}
+/* Puesta de sol aproximada en Madrid, por mes. Solo sirve para proponer: se cambia con un toque */
+const OCASO = [18.2, 18.8, 19.4, 20.9, 21.4, 21.8, 21.7, 21.2, 20.3, 19.6, 18, 17.8];
+export function conLuz(k, h) {
+  const f = fecha(k); return h?.luz ?? f.getHours() + f.getMinutes() / 60 + 1.5 > OCASO[f.getMonth()];
+}
+export const luz = si => si ? 'con luz' : 'sin luz';
+export const fin = k => +fecha(k) + 5400e3;

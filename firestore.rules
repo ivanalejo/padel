@@ -1,0 +1,20 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{db}/documents {
+    // Solo entra quien tenga ficha en "miembros". Esas fichas se crean a mano en la consola de Firebase.
+    function esMiembro() {
+      return request.auth != null && exists(/databases/$(db)/documents/miembros/$(request.auth.uid));
+    }
+    match /miembros/{uid} { allow read: if esMiembro(); allow write: if false; }
+    // Una reserva ya jugada es historial: no se toca. Las quedadas nunca se borran.
+    function cerrada(d) { return 'cierre' in d && 'reservada' in d.cierre && d.cierre.fin < request.time.toMillis(); }
+    function cierreValido(d) { return !('cierre' in d) || (d.cierre.fin is int && d.cierre.k is string && d.cierre.toca is string); }
+    match /quedadas/{id} {
+      allow read: if esMiembro();
+      allow create: if esMiembro() && cierreValido(request.resource.data);
+      allow update: if esMiembro() && !cerrada(resource.data) && cierreValido(request.resource.data);
+      allow delete: if false;
+    }
+    match /ajustes/{id} { allow read, write: if esMiembro(); }
+  }
+}
