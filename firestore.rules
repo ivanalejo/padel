@@ -93,7 +93,7 @@ service cloud.firestore {
         && jugador(j[0]) && jugador(j[1]) && jugador(j[2]) && jugador(j[3])
         && otro(j[0], j[1]) && otro(j[0], j[2]) && otro(j[0], j[3]) && otro(j[1], j[2]) && otro(j[1], j[3]) && otro(j[2], j[3])
         && p.fuera == ('ext' in j)
-        && p.sets is list && p.sets.size() >= 1 && p.sets.size() <= 5 && p.sets.join(',').matches('[0-7]-[0-7](,[0-7]-[0-7]){0,4}')
+        && p.sets is list && p.sets.size() >= 1 && p.sets.size() <= 3 && p.sets.join(',').matches('[0-7]-[0-7](,[0-7]-[0-7]){0,2}')
         && p.pista in ['palomeras', 'valdebernardo', 'moratalaz', 'wilfred', 'canal', 'rozas', 'otra']
         && p.dia.matches('20[0-9]{2}-[0-9]{2}-[0-9]{2}')
         && timestamp.date(int(p.dia[0:4]), int(p.dia[5:7]), int(p.dia[8:10])).toMillis() < request.time.toMillis() + 7200000;

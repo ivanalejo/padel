@@ -228,13 +228,14 @@ function hPartido({ id, dia, pista, a = [], b = [], sets = [], creada }) {
     $('con').hidden = !otros.length; $('contra').hidden = !p.fuera || !otros.length;
     form.querySelector('[name=con][value=ext]').parentElement.hidden = !p.fuera;
     form.querySelectorAll('[name=contra]').forEach(c => { c.parentElement.hidden = c.value === p.con; });
+    form.querySelectorAll('.tecla').forEach(t => { t.disabled = L.acabado(s); });
     const el = !p.con ? 'Vosotros' : gente(p.a), ell = !p.con ? 'Ellos' : gente(p.b), m = L.marcador(s);
     $('tanteo').innerHTML = [[el, 0, 1], [ell, 1, -1]].map(([t, i, g]) => `<div class="${s.length && m.gana === g ? 'gana' : ''}"><span>${esc(t)}</span>${s.map(x => `<b>${x.split('-')[i]}</b>`).join('')}</div>`).join('') + (s.length ? '<button type="button" data-s="quitar">Quitar el último set</button>' : '');
   }
   form.addEventListener('change', e => { if (e.target.name === 'fuera' && !e.target.checked && form.con.value === 'ext') form.querySelector('[name=con]:checked').checked = false; ver(); });
   form.addEventListener('click', e => {
     const t = e.target.closest('[data-s]')?.dataset.s; if (!t) return;
-    if (t === 'quitar') s.pop(); else if (s.length > 4) return aviso('Cinco sets como mucho.');
+    if (t === 'quitar') s.pop(); else if (L.acabado(s)) return aviso('El partido ya está acabado.');
     else if (t !== 'medias') s.push(t); else if (form.mi.value === '0' && form.su.value === '0') return aviso('Pon cuántos juegos llevabais.'); else s.push(`${form.mi.value}-${form.su.value}`);
     ver();
   });

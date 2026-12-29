@@ -53,6 +53,8 @@ export function marcador(sets) {
   const r = sets.map(cifras), c = r.filter(entero), a = c.filter(([x, y]) => x > y).length, b = c.length - a;
   return { a, b, gana: Math.sign(a - b || r.reduce((t, [x, y]) => t + x - y, 0)) };
 }
+/* Al mejor de tres: se acaba con dos sets ganados o al tercero */
+export const acabado = sets => { const m = marcador(sets); return sets.length > 2 || m.a > 1 || m.b > 1; };
 export const porFecha = ps => [...ps].sort((x, y) => x.dia === y.dia ? y.creada - x.creada : x.dia < y.dia ? 1 : -1);
 /* Última quedada reservada que ya ha empezado y sigue sin resultado (durante tres días) */
 export const sinResultado = (quedadas, partidos, ahora) => historial(quedadas).find(q =>
