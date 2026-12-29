@@ -30,33 +30,38 @@ function cuandoAbre(k) {
   return { ya: false, cerca: a - ya < 2 * 864e5, txt: `La reserva abre ${d}${h}`, d };
 }
 
+/* Mientras falte gente por dar de alta, se cuenta con los que hay, pero sin decir que están los cuatro */
+const porEntrar = () => 4 - E.miembros.length;
+const huecosLibres = () => '<div class="pl no"><span>?</span>Por entrar</div>'.repeat(porEntrar());
+
 /* ---------- Votación ---------- */
 function vVotar() {
   const H = L.huecos(q, E.miembros, new Date()), T = E.miembros.length;
-  const llenos = H.filter(h => h.van.length === T), casi = H.filter(h => h.van.length === T - 1);
+  const llenos = H.filter(h => h.van.length === T), casi = T > 1 ? H.filter(h => h.van.length === T - 1) : [];
   const mudos = E.miembros.filter(m => !H.some(h => h.van.includes(m)));
   const ref = llenos[0] || casi[0] || H[0], ab = cuandoAbre(ref.k);
   const prisa = ab.ya ? `La reserva del ${L.dia(ref.k)} ya está abierta: corred.` : `${ab.d === 'hoy' ? 'Hoy' : L.mayus(ab.d)} abre la reserva del ${L.dia(ref.k)}: votad antes.`;
   const linea = h => `${L.mayus(L.cuando(h.k))}, ${L.luz(h.luz)}`;
   let st, msg;
   if (llenos[0]) {
-    st = 'Ya hay hora para los cuatro. Ahora falta la pista.';
-    msg = `Pádel: podemos los cuatro.\n${llenos.map(h => '- ' + linea(h)).join('\n')}\nPista SIN RESERVAR. ${ab.txt}.`;
+    st = porEntrar() ? '' : 'Ya hay hora para los cuatro. Ahora falta la pista.';
+    msg = `Pádel: ${porEntrar() ? `de momento ${T > 1 ? 'podemos' : 'puede'} ${L.lista(E.miembros.map(m => m.nombre))}` : 'podemos los cuatro'}.\n${llenos.map(h => '- ' + linea(h)).join('\n')}\nPista SIN RESERVAR. ${ab.txt}.`;
   } else if (casi[0]) {
-    st = 'Estáis a un voto.';
-    msg = `Pádel. A un voto:\n${casi.map(h => `- ${linea(h)} (falta ${h.faltan[0].nombre})`).join('\n')}\n${prisa}`;
+    st = porEntrar() ? '' : 'Estáis a un voto.';
+    msg = `Pádel. ${porEntrar() ? 'Lo más cerca' : 'A un voto'}:\n${casi.map(h => `- ${linea(h)} (falta ${h.faltan[0].nombre})`).join('\n')}\n${prisa}`;
   } else { st = 'Todavía no cuadra ninguna hora.'; msg = `Pádel: ¿qué días caéis? Marcad todas las horas que os van bien. ${prisa}`; }
   const foco = llenos.length ? llenos : casi.slice(0, 2);
   if (mudos.length && !llenos[0]) msg += ` ${mudos.length > 1 ? 'Faltan' : 'Falta'} por votar: ${L.lista(mudos.map(m => m.nombre))}.`;
+  if (porEntrar()) st = `${T > 1 ? `De momento sois ${T}` : 'De momento solo estás tú'}. ${porEntrar() > 1 ? 'Faltan' : 'Falta'} ${porEntrar()} por entrar. ${st}`.trim();
   const orden = [0, 2, 1, 3], dias = [...new Set(H.map(h => h.k.slice(0, 10)))];
   return `<header><h1>¿Qué día caéis?</h1><p>${esc(st)}</p>${foco.length ? '' : `<p class="s">${prisa}</p>`}</header>
-  ${foco.length ? `<section class="foco"><h2>${llenos[0] ? 'Lo que interesa reservar' : 'Lo más cerca'}</h2>${foco.map(h => `<p><b>${linea(h)}</b><span>${llenos[0] ? 'Los cuatro podéis' : 'Falta ' + esc(h.faltan[0].nombre)}. ${cuandoAbre(h.k).txt}.</span></p>`).join('')}</section>` : ''}
+  ${foco.length ? `<section class="foco"><h2>${llenos[0] ? 'Lo que interesa reservar' : 'Lo más cerca'}</h2>${foco.map(h => `<p><b>${linea(h)}</b><span>${llenos[0] ? (!porEntrar() ? 'Los cuatro podéis' : T > 1 ? `Podéis los ${T}` : 'Puedes tú') : 'Falta ' + esc(h.faltan[0].nombre)}. ${cuandoAbre(h.k).txt}.</span></p>`).join('')}</section>` : ''}
   ${dias.map(d => `<section class="dia"><div class="hd"><h2>${L.mayus(L.dia(d))}<small class="${cuandoAbre(d).cerca ? 'cerca' : ''}">${cuandoAbre(d).txt}</small></h2><button class="mas" id="mas-${d}" data-a="proponer" data-d="${d}">+ Hora</button></div><div class="sl">
     ${H.filter(h => h.k.startsWith(d)).map(h => {
       const n = h.van.length, yo = h.van.some(m => m.id === E.yo);
-      return `<div><button class="t ${n === T ? 'full' : n === T - 1 ? 'near' : ''}" id="t-${h.k}" data-a="votar" data-k="${h.k}" aria-pressed="${yo}" aria-label="${L.cuando(h.k)}, van ${n}">
+      return `<div><button class="t ${n === T ? 'full' : n === T - 1 && T > 1 ? 'near' : ''}" id="t-${h.k}" data-a="votar" data-k="${h.k}" aria-pressed="${yo}" aria-label="${L.cuando(h.k)}, van ${n}">
         <strong>${L.hora(h.k)}</strong><span class="ct">${orden.map(i => E.miembros[i]).filter(Boolean).map(m => `<span class="${h.van.includes(m) ? 'y' : ''} ${m.id === E.yo ? 'me' : ''}">${esc(m.nombre.slice(0, 2))}</span>`).join('')}</span>
-        <small>${n === T ? '¡Todos!' : n === T - 1 ? 'Falta ' + esc(h.faltan[0].nombre) : 'Van ' + n}</small></button>
+        <small>${n === 4 ? '¡Todos!' : n === T ? `Van ${n} de 4` : n === T - 1 && T > 1 ? 'Falta ' + esc(h.faltan[0].nombre) : 'Van ' + n}</small></button>
         <button class="luz ${h.luz ? 'si' : ''}" id="l-${h.k}" data-a="luz" data-k="${h.k}" data-v="${h.luz ? '' : 1}" aria-label="${L.cuando(h.k)}, ${L.luz(h.luz)}. Cambiar">${bombilla}${L.mayus(L.luz(h.luz))}</button>
         ${n ? '' : `<button class="quitar" data-a="quitar" data-k="${h.k}">Quitar</button>`}</div>`;
     }).join('')}</div></section>`).join('')}
@@ -75,13 +80,13 @@ function vCerrada() {
   const enlace = url(p.enlace), w = `href="${wa(msg)}" target="_blank" rel="noopener"`;
   return `<div class="noche"><header><p class="estado ${res ? 'ok' : ''}">${res ? 'Reservado' : 'Pista sin reservar'}</p><h1>${L.mayus(L.dia(c.k))}, ${L.hora(c.k)}</h1>
     <p>${esc(p.nombre)}, ${L.luz(c.luz)}${precio ? `, ${esc(precio)} €` : ''}. ${esc(st)}</p>${bajas.length ? `<p><b>Se cae ${esc(L.lista(bajas))}.${res ? ' La pista sigue reservada.' : ''}</b></p>` : ''}</header>
-  <div class="pista"><i class="n"></i><i class="s1"></i><i class="s2"></i><i class="c"></i>${E.miembros.map(m => `<div class="pl ${m.id === E.yo ? 'me' : ''} ${va(m) ? '' : 'no'}"><span>${va(m) ? esc(m.nombre[0]) : '?'}</span>${esc(m.nombre)}</div>`).join('')}</div>
+  <div class="pista"><i class="n"></i><i class="s1"></i><i class="s2"></i><i class="c"></i>${E.miembros.map(m => `<div class="pl ${m.id === E.yo ? 'me' : ''} ${va(m) ? '' : 'no'}"><span>${va(m) ? esc(m.nombre[0]) : '?'}</span>${esc(m.nombre)}</div>`).join('')}${huecosLibres()}</div>
   <div class="pie">${res ? `<a class="go" ${w}>Avisar por WhatsApp</a>`
     : `${enlace ? `<a class="go" href="${esc(enlace)}" target="_blank" rel="noopener">Ir a reservar</a>` : ''}<button class="${enlace ? 'sec' : 'go'}" data-a="reservada">Ya está reservada</button>`}
     <div class="dos">${res ? '' : `<a class="sec" ${w}>WhatsApp</a>`}<button class="sec" data-a="opciones">Cambiar algo</button></div></div></div>`;
 }
 const vVacia = () => `<div class="noche"><header><h1>No hay partido a la vista</h1><p>Alguien tendrá que dar el primer paso.</p></header>
-  <div class="pista"><i class="n"></i><i class="s1"></i><i class="s2"></i><i class="c"></i>${E.miembros.map(m => `<div class="pl no"><span>?</span>${esc(m.nombre)}</div>`).join('')}</div>
+  <div class="pista"><i class="n"></i><i class="s1"></i><i class="s2"></i><i class="c"></i>${E.miembros.map(m => `<div class="pl no"><span>?</span>${esc(m.nombre)}</div>`).join('')}${huecosLibres()}</div>
   <div class="pie"><button class="go" data-a="proponer">Proponer días y horas</button></div></div>`;
 
 /* ---------- Pistas ---------- */
