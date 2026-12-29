@@ -119,30 +119,27 @@ function vPartidos() {
 }
 
 /* ---------- Cuentas ---------- */
-const porConfirmar = () => E.pagos.filter(p => p.a === E.yo && !p.confirmado);
 const huecoGasto = v => `${L.dia(v.dia)}, ${nomPista(v.q ? v.q.cierre.pista : v.p.pista)}`;
-const nomGasto = g => g.nota || (g.tipo === 'pista' ? 'Pista' : 'Cañas');
+const nomGasto = g => g.nota || (g.tipo === 'pista' ? 'Pista' : 'Cerves');
 let todo = false;
 function vCuentas() {
   if (E.sin?.gastos || E.sin?.pagos) return '<div class="noche ultimo"><header><h1>Cuentas sin abrir</h1><p>Falta publicar las reglas nuevas en Firebase.</p></header></div>';
-  const ya = new Date(), s = L.saldos(E.miembros, E.gastos, E.pagos, E.partidos, ya), faltan = L.liquidar(L.saldos(E.miembros, E.gastos, E.pagos, E.partidos, ya, true));
-  const debo = faltan.filter(p => p.de === E.yo), cobro = faltan.filter(p => p.a === E.yo), espera = E.pagos.filter(p => !p.confirmado && p.a !== E.yo);
+  const ya = new Date(), s = L.saldos(E.miembros, E.gastos, E.pagos, E.partidos, ya), faltan = L.liquidar(s);
+  const debo = faltan.filter(p => p.de === E.yo), cobro = faltan.filter(p => p.a === E.yo);
   const suma = ps => ps.reduce((n, p) => n + p.cents, 0), hechos = L.liquidados(E.gastos, E.pagos, E.partidos, ya);
-  const frase = debo.length ? `${debo.length > 1 ? 'Debes' : 'Le debes'} ${L.euros(suma(debo))}${debo.length > 1 ? '' : ' a ' + nombre(debo[0].a)}` : cobro.length ? `${cobro.length > 1 ? 'Te deben' : nombre(cobro[0].de) + ' te debe'} ${L.euros(suma(cobro))}` : porConfirmar().length ? 'Un pago por confirmar' : espera.some(p => p.de === E.yo) ? 'Falta que te confirmen' : 'Estás en paz';
-  const nota = debo.length && espera.some(p => p.de === E.yo) ? 'Falta que te confirmen un pago.' : E.gastos.some(g => L.asumen(g, E.partidos, ya).juego) ? 'Hay una pista en juego: falta el resultado.' : debo.length || cobro.length || espera.length || porConfirmar().length ? '' : faltan.length ? 'Los demás aún tienen cosas pendientes.' : 'Nadie debe nada a nadie.';
+  const frase = debo.length ? `${debo.length > 1 ? 'Debes' : 'Le debes'} ${L.euros(suma(debo))}${debo.length > 1 ? '' : ' a ' + nombre(debo[0].a)}` : cobro.length ? `${cobro.length > 1 ? 'Te deben' : nombre(cobro[0].de) + ' te debe'} ${L.euros(suma(cobro))}` : 'Estás en paz';
+  const nota = E.gastos.some(g => L.asumen(g, E.partidos, ya).juego) ? 'Hay una pista en juego: falta el resultado.' : debo.length || cobro.length ? '' : faltan.length ? 'Los demás aún tienen cosas pendientes.' : 'Nadie debe nada a nadie.';
   const v = L.sinGasto(E.quedadas, E.partidos, E.gastos, ya)[0];
-  const movs = [...E.gastos.map(g => ({ t: g.creada, d: g.dia, g })), ...E.pagos.filter(p => p.confirmado).map(p => ({ t: p.confirmado, d: L.clave(new Date(p.confirmado)), p }))].sort((a, b) => a.d === b.d ? b.t - a.t : a.d < b.d ? 1 : -1);
+  const movs = [...E.gastos.map(g => ({ t: g.creada, d: g.dia, g })), ...E.pagos.map(p => ({ t: p.creada, d: L.clave(new Date(p.creada)), p }))].sort((a, b) => a.d === b.d ? b.t - a.t : a.d < b.d ? 1 : -1);
   const fila = ({ g, p, d }) => {
-    if (p) return `<button class="mov" data-a="pago" data-id="${p.id}"><b>${esc(nombre(p.de))} pagó a ${esc(nombre(p.a))}</b><b>${L.euros(p.cents)}</b><small>${L.mayus(fechaCorta(d))}. Confirmado</small></button>`;
+    if (p) return `<button class="mov" data-a="pago" data-id="${p.id}"><b>${esc(nombre(p.de))} pagó a ${esc(nombre(p.a))}</b><b>${L.euros(p.cents)}</b><small>${L.mayus(fechaCorta(d))}</small></button>`;
     const x = L.asumen(g, E.partidos, ya);
     return `<button class="mov" data-a="gasto" data-id="${g.id}"><b>${esc(nomGasto(g))}</b><b>${L.euros(g.cents)}</b><small>${L.mayus(fechaCorta(d))}. Pagó ${esc(nombre(g.paga))}. ${x.juego ? '<em>En juego</em>' : x.perdida ? `Os la jugasteis: la asumen ${esc(L.lista(x.quien.map(nombre)))}` : hechos.has(g.id) ? 'Liquidado' : `Entre ${x.quien.length}`}${x.perdida && hechos.has(g.id) ? '. Liquidado' : ''}</small></button>`;
   };
-  return `${porConfirmar().map(p => `<section class="foco"><h2>¿Te han llegado ${L.euros(p.cents)} de ${esc(nombre(p.de))}?</h2><button class="go" data-a="confirmar" data-id="${p.id}">Sí, me ha llegado</button><button class="sec" data-a="rechazar" data-id="${p.id}">No ha llegado</button></section>`).join('')}
-  <div class="noche ultimo"><header><h1>${esc(frase)}</h1>${nota ? `<p>${nota}</p>` : ''}</header>
+  return `<div class="noche ultimo"><header><h1>${esc(frase)}</h1>${nota ? `<p>${nota}</p>` : ''}</header>
     <div class="larga caja"><i class="n"></i><i class="s1"></i><i class="s2"></i>${E.miembros.map(m => `<div class="${s[m.id] > 0 ? 'cobra' : ''}"><span>${esc(m.nombre)}</span><b>${s[m.id] > 0 ? '+' : s[m.id] < 0 ? '−' : ''}${L.euros(Math.abs(s[m.id]))}</b></div>`).join('')}</div></div>
   ${v ? `<button class="mov falta" data-a="apuntarGasto" data-id="${v.id}"><b>Falta apuntar la pista</b><b>Apuntar</b><small>${L.mayus(esc(huecoGasto(v)))}</small></button>` : ''}
-  ${faltan.length || espera.length ? `<h2 class="tit ant">Pagos que faltan</h2>${faltan.map(p => `<div class="mov"><b>${esc(nombre(p.de))} a ${esc(nombre(p.a))}</b><b>${L.euros(p.cents)}</b>${[p.de, p.a].includes(E.yo) ? `<button class="mas" data-a="pagar" data-de="${p.de}" data-p="${p.a}" data-c="${p.cents}">${p.de === E.yo ? 'Ya se lo he pagado' : 'Ya me ha llegado'}</button>` : ''}</div>`).join('')}
-    ${espera.map(p => `<div class="mov"><b>${esc(nombre(p.de))} a ${esc(nombre(p.a))}</b><b>${L.euros(p.cents)}</b><small>Falta que ${esc(nombre(p.a))} lo confirme</small>${p.de === E.yo ? `<button class="mas" data-a="rechazar" data-id="${p.id}">No lo he pagado, quitarlo</button>` : ''}</div>`).join('')}` : ''}
+  ${faltan.length ? `<h2 class="tit ant">Pagos que faltan</h2>${faltan.map(p => `<div class="mov"><b>${esc(nombre(p.de))} a ${esc(nombre(p.a))}</b><b>${L.euros(p.cents)}</b>${[p.de, p.a].includes(E.yo) ? `<button class="mas" data-a="pagar" data-de="${p.de}" data-p="${p.a}" data-c="${p.cents}">${p.de === E.yo ? 'Ya se lo he pagado' : 'Ya me ha llegado'}</button>` : ''}</div>`).join('')}` : ''}
   ${movs.length ? `<h2 class="tit ant">Movimientos</h2>${(todo ? movs : movs.slice(0, 20)).map(fila).join('')}${!todo && movs.length > 20 ? '<div class="more"><button class="sec" data-a="verTodo">Ver los anteriores</button></div>' : ''}` : ''}
   <div class="pie"><button class="go" id="gasto" data-a="apuntarGasto">Apuntar gasto</button></div>`;
 }
@@ -170,7 +167,7 @@ function pintar() {
   }
   q = L.activa(E.quedadas, new Date());
   $('app').innerHTML = tab === 'pistas' ? vPistas() : tab === 'partidos' ? vPartidos() : tab === 'cuentas' ? vCuentas() : !q ? vVacia() : q.cierre ? vCerrada() : vVotar();
-  $('nav').innerHTML = [['quedada', 'Quedada'], ['partidos', 'Partidos'], ['cuentas', porConfirmar().length ? 'Cuentas<i class="punto"></i><span class="oculto">, tienes un pago por confirmar</span>' : 'Cuentas'], ['pistas', 'Reservas']].map(([t, n]) => `<button id="nav-${t}" data-a="tab" data-t="${t}" ${t === tab ? 'aria-current="page"' : ''}>${n}</button>`).join('');
+  $('nav').innerHTML = [['quedada', 'Quedada'], ['partidos', 'Partidos'], ['cuentas', 'Cuentas'], ['pistas', 'Reservas']].map(([t, n]) => `<button id="nav-${t}" data-a="tab" data-t="${t}" ${t === tab ? 'aria-current="page"' : ''}>${n}</button>`).join('');
   if (E.prueba) $('prueba').innerHTML = `<label>Prueba: eres <select id="ser">${E.miembros.map(m => `<option value="${m.id}" ${m.id === E.yo ? 'selected' : ''}>${esc(m.nombre)}</option>`).join('')}</select></label><button data-a="vaciar">Empezar de cero</button>`;
   if (foco) $(foco)?.focus({ preventScroll: true });
 }
@@ -290,7 +287,7 @@ function hGasto(g, v) {
   const opciones = g ? [] : L.sinGasto(E.quedadas, E.partidos, E.gastos, new Date()), solos = E.miembros.length < 4; let avisado = false;
   const fijo = g && g.id[0] !== 'g', nuevoId = 'g' + Date.now(), marca = (id, si) => `<label class="chip"><input type="checkbox" name="entre" value="${id}" ${si ? 'checked' : ''}><span>${esc(nombre(id))}</span></label>`;
   hoja(`<h2>${g ? 'Corregir gasto' : 'Apuntar gasto'}</h2>
-    <div class="dos" ${fijo ? 'hidden' : ''}>${radio('tipo', 'canas', 'Cañas', g ? g.tipo : v ? '' : 'canas')}${radio('tipo', 'pista', 'Pista', g ? g.tipo : v ? 'pista' : '')}</div>
+    <div class="dos" ${fijo ? 'hidden' : ''}>${radio('tipo', 'cerves', 'Cerves', g ? g.tipo : v ? '' : 'cerves')}${radio('tipo', 'pista', 'Pista', g ? g.tipo : v ? 'pista' : '')}</div>
     <label class="campo" id="de-que">De qué partido<select name="v" id="p-v"><option value="">Otro, sin apuntar en la app</option>${opciones.map(o => `<option value="${o.id}">${esc(L.mayus(huecoGasto(o)))}</option>`).join('')}</select></label>
     <label class="campo">Cuánto (€)<input name="euros" id="p-euros" inputmode="decimal" autocomplete="off" placeholder="0,00" value="${g ? L.euros(g.cents).replace(/[^\d,]/g, '') : ''}"></label>
     <p>Quién pagó</p><div class="ops">${E.miembros.map(m => radio('paga', m.id, esc(m.nombre), g ? g.paga : E.yo)).join('')}</div>
@@ -343,20 +340,16 @@ function hVerGasto(id) {
     <p class="s">Lo apuntó ${esc(nombre(g.por))}${g.editada ? ` y lo corrigió el ${fechaCorta(L.clave(new Date(g.editada)))}` : ''}.${mio ? '' : ' Solo quien lo apunta puede corregirlo, y durante una semana.'}</p>
     ${x.juego && m?.cierre && L.fecha(m.cierre.k) <= new Date() ? `<button type="button" class="go" data-a="resultadoDe" data-q="${id}">Apuntar resultado</button>` : ''}${mio ? `<button type="button" class="sec" data-a="corregirGasto" data-id="${id}">Corregir o borrar</button>` : ''}`);
 }
-/* Los pagos entre dos personas van numerados: hasta que se confirma uno no se puede apuntar el siguiente */
-function pagar(de, a, cents) {
-  const n = Math.max(0, ...E.pagos.filter(p => p.de === de && p.a === a).map(p => p.n)) + 1, t = Date.now();
-  if (E.pagos.some(p => p.de === de && p.a === a && !p.confirmado)) return aviso('Ya hay un pago vuestro sin confirmar.');
-  guardar(bd.poner('pagos', `${de}_${a}_${n}`, { de, a, n, cents, creada: t, ...(a === E.yo ? { confirmado: t } : {}) }), 'Ese pago ya estaba apuntado.');
-}
-function hPagar({ de, p: a, c }) {
-  const yo = de === E.yo;
-  hoja(`<h2>${yo ? `¿Le has pagado ${L.euros(+c)} a ${esc(nombre(a))}?` : `¿${esc(nombre(de))} te ha pagado ${L.euros(+c)}?`}</h2><p class="s">${yo ? `La app no mueve dinero: haz antes el bizum. Tu deuda se quita cuando ${esc(nombre(a))} lo confirme.` : 'Quedará como cobrado y no hará falta confirmarlo.'}</p><button class="go">${yo ? 'Sí, ya está pagado' : 'Sí, me ha llegado'}</button>`, () => { pagar(de, a, +c); });
+/* Con marcarlo uno de los dos basta. Van numerados: si lo marcan los dos a la vez, solo entra uno */
+function pagar({ de, p: a, c }) {
+  const n = Math.max(0, ...E.pagos.filter(p => p.de === de && p.a === a).map(p => p.n)) + 1;
+  aviso(`Apuntado: ${nombre(de)} pagó ${L.euros(+c)} a ${nombre(a)}.`);
+  guardar(bd.poner('pagos', `${de}_${a}_${n}`, { de, a, n, cents: +c, creada: Date.now(), por: E.yo }), 'Ese pago ya estaba apuntado.');
 }
 /* Quien paga o quien cobra puede deshacerlo durante una semana: el pago desaparece y vuelve la deuda */
 function hVerPago(id) {
-  const p = E.pagos.find(x => x.id === id), mio = [p.de, p.a].includes(E.yo), puede = mio && Date.now() - p.confirmado < 7 * 864e5;
-  hoja(`<h2>${esc(nombre(p.de))} pagó ${L.euros(p.cents)} a ${esc(nombre(p.a))}</h2><p class="s">Confirmado por ${esc(nombre(p.a))} el ${fechaCorta(L.clave(new Date(p.confirmado)))}. ${puede ? 'Si fue un error, lo puedes deshacer durante una semana y vuelve la deuda.' : mio ? 'Ha pasado más de una semana y ya no se puede deshacer.' : `Solo lo pueden deshacer ${esc(nombre(p.de))} o ${esc(nombre(p.a))}.`}</p>
+  const p = E.pagos.find(x => x.id === id), mio = [p.de, p.a].includes(E.yo), puede = mio && Date.now() - p.creada < 7 * 864e5;
+  hoja(`<h2>${esc(nombre(p.de))} pagó ${L.euros(p.cents)} a ${esc(nombre(p.a))}</h2><p class="s">Lo apuntó ${esc(nombre(p.por))} el ${fechaCorta(L.clave(new Date(p.creada)))}. ${puede ? 'Si fue un error, lo puedes deshacer durante una semana y vuelve la deuda.' : mio ? 'Ha pasado más de una semana y ya no se puede deshacer.' : `Solo lo pueden deshacer ${esc(nombre(p.de))} o ${esc(nombre(p.a))}.`}</p>
     ${puede ? '<button type="button" class="sec mal" id="borrar">Fue un error, deshacerlo</button>' : ''}`);
   if (puede) $('borrar').onclick = () => { if ($('borrar').dataset.ya) { $('hoja').close(); guardar(bd.borrar('pagos', id)); aviso('Pago deshecho. Vuelve la deuda.'); } else { $('borrar').dataset.ya = 1; $('borrar').textContent = 'Toca otra vez para deshacerlo'; } };
 }
@@ -378,10 +371,9 @@ const acciones = {
   luz: d => guardar(bd.cambiar(q.id, [[['luz', d.k], !!d.v]])),
   quitar: d => guardar(bd.paso(q.id, x => !Object.values(x.votos || {}).some(v => v[d.k]), [[['huecos', d.k], undefined], [['luz', d.k], undefined], [['sin', d.k], undefined]])),
   apuntar: d => apuntar(d.q), partido: d => hVer(d.id),
-  apuntarGasto: d => hGasto(null, d.id), gasto: d => hVerGasto(d.id), pago: d => hVerPago(d.id), pagar: hPagar,
+  apuntarGasto: d => hGasto(null, d.id), gasto: d => hVerGasto(d.id), pago: d => hVerPago(d.id), pagar,
   corregirGasto: d => { $('hoja').close(); hGasto(E.gastos.find(g => g.id === d.id)); },
   resultadoDe: d => { $('hoja').close(); apuntar(d.q); },
-  confirmar: d => guardar(bd.confirmar(d.id, Date.now())), rechazar: d => guardar(bd.borrar('pagos', d.id)),
   verTodo: () => { todo = true; pintar(); },
   proponer: d => hProponer(d.d), cerrar: hCerrar, opciones: hOpciones, pista: d => hPista(d.id), apertura: hApertura,
   reservada: () => q.cierre.toca === E.yo ? marcar(q.id, q.cierre.k, E.yo) : hQuien(),

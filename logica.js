@@ -86,11 +86,11 @@ function cargar(s, g, partidos, ahora) {
   const { quien, juego } = asumen(g, partidos, ahora);
   if (!juego) quien.forEach(u => { if (u !== g.paga) mover(s, u, g.paga, parte(g.cents, quien)); });
 }
-/* Positivo: le deben. Con todos = true cuenta también los pagos sin confirmar */
-export function saldos(miembros, gastos, pagos, partidos, ahora, todos) {
+/* Positivo: le deben */
+export function saldos(miembros, gastos, pagos, partidos, ahora) {
   const s = Object.fromEntries(miembros.map(m => [m.id, 0]));
   gastos.forEach(g => cargar(s, g, partidos, ahora));
-  pagos.forEach(p => { if (todos || p.confirmado) mover(s, p.a, p.de, p.cents); });
+  pagos.forEach(p => mover(s, p.a, p.de, p.cents));
   return s;
 }
 /* Mínimos pagos: primero los saldos opuestos exactos; después, quien más debe paga a quien más tiene que cobrar.
@@ -105,7 +105,7 @@ export function liquidar(saldo) {
 /* Gastos ya liquidados: después de ellos, todos estuvieron a cero a la vez */
 export function liquidados(gastos, pagos, partidos, ahora) {
   const s = {}, hechos = new Set(); let abiertos = [];
-  const pasos = [...gastos.map(g => ({ t: g.creada, g })), ...pagos.filter(p => p.confirmado).map(p => ({ t: p.confirmado, p }))].sort((a, b) => a.t - b.t);
+  const pasos = [...gastos.map(g => ({ t: g.creada, g })), ...pagos.map(p => ({ t: p.creada, p }))].sort((a, b) => a.t - b.t);
   for (const { g, p } of pasos) {
     if (p) mover(s, p.a, p.de, p.cents);
     else if (!asumen(g, partidos, ahora).juego) { cargar(s, g, partidos, ahora); abiertos.push(g.id); }
