@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
+<title>Pruebas de seguridad</title><link rel="stylesheet" href="estilo.css">
+<style>body{display:block;height:auto;max-width:560px;margin:auto;padding:20px 18px 40px}li{padding:8px 0;border-bottom:1px solid var(--line);list-style:none}ul{padding:0}h1{margin-bottom:8px}li b{display:inline-block;min-width:92px}</style></head>
+<body><h1>Pruebas de seguridad</h1><p id="quien">Conectando…</p><ul id="r"></ul><button class="go" id="ir" hidden>Intentar las trampas</button><button class="sec" id="copiar" hidden>Copiar resultado</button>
+<script type="module">
+// Página temporal: intenta escrituras prohibidas con la sesión abierta. Lo correcto es que se bloqueen todas.
+import { firebase as cfg } from './config.js';
+const $ = i => document.getElementById(i), G = 'https://www.gstatic.com/firebasejs/13.5.1/firebase-';
+const [A, U, F] = await Promise.all(['app', 'auth', 'firestore'].map(x => import(G + x + '.js')));
+const app = A.initializeApp(cfg), au = U.getAuth(app), db = F.getFirestore(app), nadie = F.getFirestore(A.initializeApp(cfg, 'nadie'));
+if (cfg.emulador) { U.connectAuthEmulator(au, 'http://127.0.0.1:9099', { disableWarnings: true }); for (const x of [db, nadie]) F.connectFirestoreEmulator(x, '127.0.0.1', 8080); }
+const lineas = [];
+function apunta(estado, texto) { lineas.push(estado + ': ' + texto); const l = document.createElement('li'), b = document.createElement('b'); b.textContent = estado; l.append(b, ' ' + texto); $('r').append(l); }
+async function trampa(texto, f) {
+  const e = await Promise.race([f().then(() => 'PERMITIDO', e => e.code), new Promise(r => setTimeout(r, 10000, 'sin respuesta'))]);
+  apunta(e === 'permission-denied' ? 'Bloqueado' : e === 'PERMITIDO' ? 'FALLO' : 'Sin datos', texto + (e === 'permission-denied' || e === 'PERMITIDO' ? '' : ` (${e})`));
+}
+const falso = { n: 1, creada: 1, por: 'x', huecos: { '2026-01-01T10:00': 'x' }, votos: {}, cierre: { k: '2026-01-01T10:00', fin: 1, pista: 'canal', toca: 'x', luz: false, reservada: { por: 'x', el: 1 } } };
+const generales = (b, q) => [
+  ['leer las quedadas', () => F.getDocs(F.collection(b, 'quedadas'))], ['leer el grupo', () => F.getDoc(F.doc(b, 'grupo', 'miembros'))],
+  ['leer los ajustes', () => F.getDocs(F.collection(b, 'ajustes'))], ['crear una quedada', () => F.setDoc(F.doc(b, 'quedadas', 'q9999'), falso)],
+  ['darse de alta', () => F.setDoc(F.doc(b, 'grupo', 'intruso'), { a: 1 })]].map(([t, f]) => [q + ': ' + t, f]);
+$('ir').onclick = async () => {
+  $('ir').hidden = true; $('r').textContent = ''; lineas.length = 0;
+  for (const t of generales(nadie, 'Sin sesión')) await trampa(...t);
+  const yo = au.currentUser?.uid;
+  if (yo) {
+    const g = await F.getDoc(F.doc(db, 'grupo', 'miembros')).catch(() => null);
+    if (!g) for (const t of generales(db, 'Cuenta no autorizada')) await trampa(...t);
+    else {
+      const qs = (await F.getDocs(F.query(F.collection(db, 'quedadas'), F.orderBy('creada', 'desc')))).docs, viva = qs.find(d => !(d.data().cierre?.fin < Date.now())), vieja = qs.find(d => d.data().cierre?.reservada && d.data().cierre.fin < Date.now());
+      await trampa('Crear un historial falso', () => F.setDoc(F.doc(db, 'quedadas', 'q9999'), falso));
+      await trampa('Borrar una quedada', () => F.deleteDoc(F.doc(db, 'quedadas', 'q9998')));
+      await trampa('Cambiar el grupo', () => F.updateDoc(F.doc(db, 'grupo', 'miembros'), { trampa: 1 }));
+      await trampa('Ajuste inventado', () => F.setDoc(F.doc(db, 'ajustes', 'trampa'), { a: 1 }));
+      await trampa('Enlace de pista peligroso', () => F.setDoc(F.doc(db, 'ajustes', 'pistas'), { canal: { enlace: 'javascript:1' } }, { merge: true }));
+      if (viva) {
+        const k = Object.keys(viva.data().huecos)[0], cambia = (...a) => () => F.updateDoc(viva.ref, ...a), voto = (u, h, v) => cambia(new F.FieldPath('votos', u, h), v);
+        await trampa('Votar por otra persona', voto('otra-persona', k, true)); await trampa('Voto con un valor raro', voto(yo, k, 'hola'));
+        await trampa('Votar una hora que no existe', voto(yo, '2030-01-01T10:00', true)); await trampa('Añadir un campo inventado', cambia('trampa', 1));
+        await trampa('Cambiar quién creó la quedada', cambia('por', 'otra-persona')); await trampa('Reserva a nombre de un extraño', cambia('cierre.reservada', { por: 'otra-persona', el: 1 }));
+      } else apunta('Pendiente', 'Votos y campos: propón antes una hora en la app');
+      if (vieja) { await trampa('Cambiar quién reservó un partido jugado', () => F.updateDoc(vieja.ref, 'cierre.reservada.por', yo)); await trampa('Cambiar la pista de un partido jugado', () => F.updateDoc(vieja.ref, 'cierre.pista', 'rozas')); }
+      else apunta('Pendiente', 'Historial: hace falta un partido reservado y ya jugado');
+    }
+  }
+  const mal = lineas.filter(l => l.startsWith('FALLO')).length, dudas = lineas.filter(l => /^(Sin datos|Pendiente)/.test(l)).length, bien = lineas.filter(l => l.startsWith('Bloqueado')).length;
+  $('quien').textContent = `${bien} bloqueadas, ${mal} fallos, ${dudas} sin comprobar.`; $('ir').hidden = false; $('ir').textContent = 'Repetir'; $('copiar').hidden = false;
+};
+$('copiar').onclick = () => navigator.clipboard.writeText($('quien').textContent + '\n' + lineas.join('\n')).then(() => $('copiar').textContent = 'Copiado');
+U.onAuthStateChanged(au, u => { $('quien').textContent = u ? 'Con tu sesión de la app abierta.' : 'Sin sesión. Entra antes en la app con Google para probar el resto.'; $('ir').hidden = false; });
+</script></body></html>
