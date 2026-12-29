@@ -21,7 +21,7 @@ Si cambian las reglas, publicarlas en la consola **antes** de subir el código. 
 - `quedadas/{id}`: `huecos` (día y hora, y quién lo propuso), `votos.{uid}`, `luz`, `sin` (huecos descartados por falta de pista) y `cierre` (hora, pista, luz, a quién le toca y, si está reservada, quién y cuándo).
 - `partidos/{id}`: `a` y `b` (dos jugadores por lado; `ext` es alguien de fuera), `sets`, `dia`, `pista`, `fuera`, `por`, `creada` y, si se corrige, `editada`. Si sale de una quedada, lleva su mismo id.
 - `gastos/{id}`: `tipo` (pista o canas), `cents` (céntimos enteros), `paga`, `entre`, `dia`, `nota`, `apuesta`, `por`, `creada` y, si se corrige, `editada`. La pista de una quedada o de un partido lleva su mismo id.
-- `pagos/{de_a_n}`: `de`, `a`, `n`, `cents`, `creada`, `confirmado` y `deshace` (si anula uno anterior). Solo cuenta con `confirmado`.
+- `pagos/{de_a_n}`: `de`, `a`, `n`, `cents`, `creada` y `confirmado`. Solo cuenta con `confirmado`.
 - Los saldos, los pagos que faltan y lo liquidado se calculan en `logica.js`; no se guardan.
 - `ajustes/pistas` y `ajustes/reserva`: precios, enlaces y apertura de reservas.
 - El turno y el historial se calculan a partir de `quedadas`; no se guardan aparte.
@@ -34,7 +34,7 @@ Si cambian las reglas, publicarlas en la consola **antes** de subir el código. 
 - Un partido está terminado cuando alguien gana dos sets; si no, queda sin terminar y no cuenta para el ranking. Se deduce de `sets`, no se guarda aparte.
 - Un partido no necesita quedada ni reserva en la app para contar.
 - La pista de una quedada o de un partido solo se apunta una vez. Un gasto lo corrige o borra quien lo apuntó, durante una semana.
-- Un pago lo marca quien paga y solo lo confirma quien cobra. Confirmado, no se cambia ni se borra: se apunta el contrario.
+- Un pago lo marca quien paga y solo lo confirma quien cobra. Confirmado, no se cambia; cualquiera de los dos puede deshacerlo durante una semana.
 - Las reglas no pueden sumar gastos, así que no comprueban que un pago sea igual a la deuda. Lo cubre la confirmación.
 - Si se juegan la pista (opcional), la asume la pareja que pierde. Sin resultado no cuenta; a la semana, o si no se termina, se reparte entre todos.
 - Las pistas válidas están en `pistas.js` y en `firestore.rules`: si se añade una, va en los dos.

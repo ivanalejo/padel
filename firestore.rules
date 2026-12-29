@@ -151,7 +151,8 @@ service cloud.firestore {
     }
 
     // Un pago entre dos personas va numerado y no se abre otro hasta confirmar el anterior.
-    // Quien paga lo apunta sin confirmar; solo quien cobra lo confirma. Confirmado, no se toca.
+    // Quien paga lo apunta sin confirmar; solo quien cobra lo confirma. Cualquiera de los dos puede quitarlo:
+    // sin confirmar, siempre; confirmado, durante una semana. Lo demás no se cambia.
     function confirmaBien(p) { return p.a == yo() && p.confirmado is int && p.confirmado >= p.creada && p.confirmado <= request.time.toMillis() + 600000; }
     function anterior(p) {
       return p.n == 1 || 'confirmado' in get(/databases/$(db)/documents/pagos/$(p.de + '_' + p.a + '_' + string(p.n - 1))).data;
@@ -160,17 +161,18 @@ service cloud.firestore {
       allow read: if esMiembro();
       allow create: if esMiembro()
         && request.resource.data.keys().hasAll(['de', 'a', 'n', 'cents', 'creada'])
-        && request.resource.data.keys().hasOnly(['de', 'a', 'n', 'cents', 'creada', 'confirmado', 'deshace'])
+        && request.resource.data.keys().hasOnly(['de', 'a', 'n', 'cents', 'creada', 'confirmado'])
         && request.resource.data.de in grupo().uids && request.resource.data.a in grupo().uids && request.resource.data.de != request.resource.data.a
         && request.resource.data.cents is int && request.resource.data.cents > 0 && request.resource.data.cents <= 100000
-        && request.resource.data.creada is int && aTiempo(request.resource.data) && request.resource.data.get('deshace', true) == true
+        && request.resource.data.creada is int && aTiempo(request.resource.data)
         && request.resource.data.n is int && request.resource.data.n > 0
         && id == request.resource.data.de + '_' + request.resource.data.a + '_' + string(request.resource.data.n)
         && ('confirmado' in request.resource.data ? confirmaBien(request.resource.data) : request.resource.data.de == yo())
         && anterior(request.resource.data);
       allow update: if esMiembro() && !('confirmado' in resource.data)
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['confirmado']) && confirmaBien(request.resource.data);
-      allow delete: if esMiembro() && !('confirmado' in resource.data) && yo() in [resource.data.de, resource.data.a];
+      allow delete: if esMiembro() && yo() in [resource.data.de, resource.data.a]
+        && resource.data.get('confirmado', request.time.toMillis()) > request.time.toMillis() - 604800000;
     }
 
     // ---- Ajustes ----

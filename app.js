@@ -133,11 +133,11 @@ function vCuentas() {
   const v = L.sinGasto(E.quedadas, E.partidos, E.gastos, ya)[0];
   const movs = [...E.gastos.map(g => ({ t: g.creada, d: g.dia, g })), ...E.pagos.filter(p => p.confirmado).map(p => ({ t: p.confirmado, d: L.clave(new Date(p.confirmado)), p }))].sort((a, b) => a.d === b.d ? b.t - a.t : a.d < b.d ? 1 : -1);
   const fila = ({ g, p, d }) => {
-    if (p) return `<button class="mov" data-a="pago" data-id="${p.id}"><b>${esc(nombre(p.de))} pagó a ${esc(nombre(p.a))}</b><b>${L.euros(p.cents)}</b><small>${L.mayus(fechaCorta(d))}. ${p.deshace ? 'Deshace un pago anterior' : 'Confirmado'}</small></button>`;
+    if (p) return `<button class="mov" data-a="pago" data-id="${p.id}"><b>${esc(nombre(p.de))} pagó a ${esc(nombre(p.a))}</b><b>${L.euros(p.cents)}</b><small>${L.mayus(fechaCorta(d))}. Confirmado</small></button>`;
     const x = L.asumen(g, E.partidos, ya);
     return `<button class="mov" data-a="gasto" data-id="${g.id}"><b>${esc(nomGasto(g))}</b><b>${L.euros(g.cents)}</b><small>${L.mayus(fechaCorta(d))}. Pagó ${esc(nombre(g.paga))}. ${x.juego ? '<em>En juego</em>' : x.perdida ? `Os la jugasteis: la asumen ${esc(L.lista(x.quien.map(nombre)))}` : hechos.has(g.id) ? 'Liquidado' : `Entre ${x.quien.length}`}${x.perdida && hechos.has(g.id) ? '. Liquidado' : ''}</small></button>`;
   };
-  return `${porConfirmar().map(p => `<section class="foco"><h2>${p.deshace ? `¿Deshacer un pago de ${L.euros(p.cents)}?` : `¿Te han llegado ${L.euros(p.cents)} de ${esc(nombre(p.de))}?`}</h2>${p.deshace ? `<p>${esc(nombre(p.de))} dice que ese pago a su favor fue un error.</p>` : ''}<button class="go" data-a="confirmar" data-id="${p.id}">${p.deshace ? 'Sí, deshacerlo' : 'Sí, me ha llegado'}</button><button class="sec" data-a="rechazar" data-id="${p.id}">${p.deshace ? 'No, estaba bien' : 'No ha llegado'}</button></section>`).join('')}
+  return `${porConfirmar().map(p => `<section class="foco"><h2>¿Te han llegado ${L.euros(p.cents)} de ${esc(nombre(p.de))}?</h2><button class="go" data-a="confirmar" data-id="${p.id}">Sí, me ha llegado</button><button class="sec" data-a="rechazar" data-id="${p.id}">No ha llegado</button></section>`).join('')}
   <div class="noche ultimo"><header><h1>${esc(frase)}</h1>${nota ? `<p>${nota}</p>` : ''}</header>
     <div class="larga caja"><i class="n"></i><i class="s1"></i><i class="s2"></i>${E.miembros.map(m => `<div class="${s[m.id] > 0 ? 'cobra' : ''}"><span>${esc(m.nombre)}</span><b>${s[m.id] > 0 ? '+' : s[m.id] < 0 ? '−' : ''}${L.euros(Math.abs(s[m.id]))}</b></div>`).join('')}</div></div>
   ${v ? `<button class="mov falta" data-a="apuntarGasto" data-id="${v.id}"><b>Falta apuntar la pista</b><b>Apuntar</b><small>${L.mayus(esc(huecoGasto(v)))}</small></button>` : ''}
@@ -344,19 +344,21 @@ function hVerGasto(id) {
     ${x.juego && m?.cierre && L.fecha(m.cierre.k) <= new Date() ? `<button type="button" class="go" data-a="resultadoDe" data-q="${id}">Apuntar resultado</button>` : ''}${mio ? `<button type="button" class="sec" data-a="corregirGasto" data-id="${id}">Corregir o borrar</button>` : ''}`);
 }
 /* Los pagos entre dos personas van numerados: hasta que se confirma uno no se puede apuntar el siguiente */
-function pagar(de, a, cents, deshace) {
+function pagar(de, a, cents) {
   const n = Math.max(0, ...E.pagos.filter(p => p.de === de && p.a === a).map(p => p.n)) + 1, t = Date.now();
   if (E.pagos.some(p => p.de === de && p.a === a && !p.confirmado)) return aviso('Ya hay un pago vuestro sin confirmar.');
-  guardar(bd.poner('pagos', `${de}_${a}_${n}`, { de, a, n, cents, creada: t, ...(a === E.yo ? { confirmado: t } : {}), ...(deshace ? { deshace: true } : {}) }), 'Ese pago ya estaba apuntado.');
+  guardar(bd.poner('pagos', `${de}_${a}_${n}`, { de, a, n, cents, creada: t, ...(a === E.yo ? { confirmado: t } : {}) }), 'Ese pago ya estaba apuntado.');
 }
 function hPagar({ de, p: a, c }) {
   const yo = de === E.yo;
   hoja(`<h2>${yo ? `¿Le has pagado ${L.euros(+c)} a ${esc(nombre(a))}?` : `¿${esc(nombre(de))} te ha pagado ${L.euros(+c)}?`}</h2><p class="s">${yo ? `La app no mueve dinero: haz antes el bizum. Tu deuda se quita cuando ${esc(nombre(a))} lo confirme.` : 'Quedará como cobrado y no hará falta confirmarlo.'}</p><button class="go">${yo ? 'Sí, ya está pagado' : 'Sí, me ha llegado'}</button>`, () => { pagar(de, a, +c); });
 }
+/* Quien paga o quien cobra puede deshacerlo durante una semana: el pago desaparece y vuelve la deuda */
 function hVerPago(id) {
-  const p = E.pagos.find(x => x.id === id), otro = p.de === E.yo ? p.a : p.de, mio = [p.de, p.a].includes(E.yo) && !p.deshace;
-  hoja(`<h2>${esc(nombre(p.de))} pagó ${L.euros(p.cents)} a ${esc(nombre(p.a))}</h2><p class="s">Confirmado por ${esc(nombre(p.a))} el ${fechaCorta(L.clave(new Date(p.confirmado)))}. Un pago confirmado no se borra.</p>
-    ${mio ? `<p class="s">Si fue un error, se apunta el contrario y vuelve la deuda.${p.a === E.yo ? ` Tendrá que confirmarlo ${esc(nombre(otro))}.` : ''}</p><button class="sec mal">Fue un error, deshacerlo</button>` : ''}`, () => { if (mio) pagar(p.a, p.de, p.cents, true); });
+  const p = E.pagos.find(x => x.id === id), mio = [p.de, p.a].includes(E.yo), puede = mio && Date.now() - p.confirmado < 7 * 864e5;
+  hoja(`<h2>${esc(nombre(p.de))} pagó ${L.euros(p.cents)} a ${esc(nombre(p.a))}</h2><p class="s">Confirmado por ${esc(nombre(p.a))} el ${fechaCorta(L.clave(new Date(p.confirmado)))}. ${puede ? 'Si fue un error, lo puedes deshacer durante una semana y vuelve la deuda.' : mio ? 'Ha pasado más de una semana y ya no se puede deshacer.' : `Solo lo pueden deshacer ${esc(nombre(p.de))} o ${esc(nombre(p.a))}.`}</p>
+    ${puede ? '<button type="button" class="sec mal" id="borrar">Fue un error, deshacerlo</button>' : ''}`);
+  if (puede) $('borrar').onclick = () => { if ($('borrar').dataset.ya) { $('hoja').close(); guardar(bd.borrar('pagos', id)); aviso('Pago deshecho. Vuelve la deuda.'); } else { $('borrar').dataset.ya = 1; $('borrar').textContent = 'Toca otra vez para deshacerlo'; } };
 }
 function hPista(id) {
   const p = pistas().find(x => x.id === id), campo = (n, t, tipo, ej) => `<label class="campo">${t}<input id="p-${n}" name="${n}" type="${tipo}" value="${esc(p[n])}" placeholder="${ej}" ${tipo === 'number' ? 'step="0.01" min="0" inputmode="decimal"' : ''}></label>`;

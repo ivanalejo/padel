@@ -7,7 +7,7 @@ import { firebase as cfg } from './config.js';
    Los votos van por persona para que las reglas de Firestore dejen tocar solo los propios. */
 /* Un gasto: { tipo: 'pista'|'canas', cents, paga, entre: [uids], dia, nota, apuesta, por, creada, editada? }.
    La pista de una quedada o de un partido lleva su mismo id: así no se apunta dos veces y se sabe el resultado si se la jugaron.
-   Un pago: { de, a, n, cents, creada, confirmado?, deshace? } con id de_a_n. Solo cuenta cuando lo confirma quien cobra. */
+   Un pago: { de, a, n, cents, creada, confirmado? } con id de_a_n. Solo cuenta cuando lo confirma quien cobra. */
 const LISTAS = ['partidos', 'gastos', 'pagos'];
 export async function abrir(avisar) {
   return cfg.apiKey ? nube(avisar) : local(avisar);
