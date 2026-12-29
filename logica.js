@@ -14,11 +14,12 @@ export function apertura(k, aj = {}) {
   const f = fecha(k.slice(0, 10)); f.setDate(f.getDate() - (aj.dias ?? 7));
   const [h, m] = (aj.hora || '00:00').split(':').map(Number); f.setHours(h, m); return f;
 }
+export const voto = (q, id, k) => !!q.votos?.[id]?.[k];
 /* Huecos futuros con sus votos, por orden */
 export function huecos(q, miembros, ahora) {
-  return Object.entries(q.huecos || {}).filter(([k]) => fecha(k) > ahora).sort(([a], [b]) => a < b ? -1 : 1).map(([k, h]) => {
-    const van = miembros.filter(m => h.v?.[m.id]);
-    return { k, van, luz: conLuz(k, h), faltan: miembros.filter(m => !h.v?.[m.id]) };
+  return Object.keys(q.huecos || {}).filter(k => fecha(k) > ahora && !q.sin?.[k]).sort().map(k => {
+    const van = miembros.filter(m => voto(q, m.id, k));
+    return { k, van, luz: conLuz(k, q), faltan: miembros.filter(m => !van.includes(m)) };
   });
 }
 /* Quedada en marcha: la más reciente que no se haya jugado ni quedado sin huecos */
@@ -37,8 +38,8 @@ export function turno(quedadas, miembros) {
 }
 /* Puesta de sol aproximada en Madrid, por mes. Solo sirve para proponer: se cambia con un toque */
 const OCASO = [18.2, 18.8, 19.4, 20.9, 21.4, 21.8, 21.7, 21.2, 20.3, 19.6, 18, 17.8];
-export function conLuz(k, h) {
-  const f = fecha(k); return h?.luz ?? f.getHours() + f.getMinutes() / 60 + 1.5 > OCASO[f.getMonth()];
+export function conLuz(k, q) {
+  const f = fecha(k); return q.luz?.[k] ?? f.getHours() + f.getMinutes() / 60 + 1.5 > OCASO[f.getMonth()];
 }
 export const luz = si => si ? 'con luz' : 'sin luz';
 export const fin = k => +fecha(k) + 5400e3;

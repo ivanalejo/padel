@@ -1,6 +1,8 @@
 // Guarda y sincroniza. Dos versiones con las mismas funciones: Firebase o modo prueba (localStorage).
 import { firebase as cfg } from './config.js';
 
+/* Una quedada: { n, creada, por, huecos: {hueco: quién}, votos: {uid: {hueco: true}}, luz: {hueco: bool}, sin: {hueco: true}, cierre }
+   Los votos van por persona para que las reglas de Firestore dejen tocar solo los propios. */
 export async function abrir(avisar) {
   return cfg.apiKey ? nube(avisar) : local(avisar);
 }
@@ -15,8 +17,15 @@ function aplicar(doc, cambios) {
   }
 }
 
+const de = (cambios, doc) => typeof cambios === 'function' ? cambios(doc) : cambios;
+/* Si dos crean la quedada a la vez, la segunda suma sus huecos y sus votos a la primera */
+const sumar = (d, q) => [
+  ...Object.entries(q.huecos).filter(([k]) => !d.huecos[k]).map(([k, p]) => [['huecos', k], p]),
+  ...Object.entries(q.votos).flatMap(([u, v]) => Object.keys(v).map(k => [['votos', u, k], true]))
+];
+
 function local(avisar) {
-  const CLAVE = 'padel-prueba-2';
+  const CLAVE = 'padel-prueba-3';
   const miembros = [['ivan', 'Iván'], ['ruben', 'Rubén'], ['chema', 'Chema'], ['dani', 'Dani']]
     .map(([id, nombre], orden) => ({ id, nombre, orden }));
   let bd = { yo: 'ivan', quedadas: {}, ajustes: {} };
@@ -28,8 +37,8 @@ function local(avisar) {
   };
   emitir();
   return {
-    async crear(id, q) { bd.quedadas[id] = q; emitir(); },
-    async paso(id, vale, cambios) { if (!vale(bd.quedadas[id])) throw { code: 'cambiado' }; aplicar(bd.quedadas[id], cambios); emitir(); },
+    async crear(id, q) { bd.quedadas[id] ? aplicar(bd.quedadas[id], sumar(bd.quedadas[id], q)) : bd.quedadas[id] = q; emitir(); },
+    async paso(id, vale, cambios) { if (!vale(bd.quedadas[id])) throw { code: 'cambiado' }; aplicar(bd.quedadas[id], de(cambios, bd.quedadas[id])); emitir(); },
     async cambiar(id, cambios) { aplicar(bd.quedadas[id], cambios); emitir(); },
     async ajustar(id, cambios) { aplicar(bd.ajustes[id] ??= {}, cambios); emitir(); },
     ser(id) { bd.yo = id; emitir(); },
@@ -45,27 +54,32 @@ async function nube(avisar) {
   if (cfg.emulador) { A.connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true }); F.connectFirestoreEmulator(db, '127.0.0.1', 8080); }
   let e = {}, cortes = [];
   const listo = () => e.miembros && e.quedadas && e.ajustes && avisar({ fase: 'dentro', ...e });
-  const fallo = err => avisar(err.code === 'permission-denied' ? { fase: 'sinpermiso', yo: e.yo } : { fase: 'error', error: err.code || err.message });
-  A.onAuthStateChanged(auth, u => {
-    cortes.forEach(f => f()); cortes = []; e = {};
+  const soltar = () => { cortes.forEach(f => f()); cortes = []; };
+  const fallo = err => { soltar(); avisar(err.code === 'permission-denied' ? { fase: 'sinpermiso', yo: e.yo } : { fase: 'error', error: err.code || err.message }); };
+  function conectar() {
+    soltar(); const u = auth.currentUser; e = {};
     if (!u) return avisar({ fase: 'fuera' });
-    e.yo = u.uid;
+    e.yo = u.uid; avisar({ fase: 'cargando' });
     const oir = (ref, f) => cortes.push(F.onSnapshot(ref, s => { f(s); listo(); }, fallo));
-    oir(F.collection(db, 'miembros'), s => e.miembros = s.docs.map(d => ({ ...d.data(), id: d.id })).sort((a, b) => a.orden - b.orden));
+    oir(F.doc(db, 'grupo', 'miembros'), s => { const g = s.data(); e.miembros = g && g.uids.map(id => ({ id, nombre: g.nombres?.[id] || 'Sin nombre' })); });
     oir(F.query(F.collection(db, 'quedadas'), F.orderBy('creada', 'desc'), F.limit(30)), s => e.quedadas = s.docs.map(d => ({ ...d.data(), id: d.id })));
     oir(F.collection(db, 'ajustes'), s => e.ajustes = Object.fromEntries(s.docs.map(d => [d.id, d.data()])));
-  });
+  }
+  A.onAuthStateChanged(auth, conectar);
   const args = cs => cs.flatMap(([r, v]) => [new F.FieldPath(...r), v === undefined ? F.deleteField() : v]);
   return {
     entrar: () => A.signInWithPopup(auth, new A.GoogleAuthProvider()),
     salir: () => A.signOut(auth),
-    // merge: si dos crean la quedada a la vez, sus huecos se juntan en vez de pisarse
-    crear: (id, q) => F.setDoc(F.doc(db, 'quedadas', id), q, { merge: true }),
+    reintentar: conectar,
+    crear: (id, q) => F.runTransaction(db, async t => {
+      const r = F.doc(db, 'quedadas', id), d = await t.get(r);
+      d.exists() ? t.update(r, ...args(sumar(d.data(), q))) : t.set(r, q);
+    }),
     // Cambios de estado: comprueba lo que hay en el servidor antes de escribir. Sin cobertura, falla.
     paso: (id, vale, cs) => F.runTransaction(db, async t => {
       const r = F.doc(db, 'quedadas', id), d = await t.get(r);
       if (!d.exists() || !vale(d.data())) throw { code: 'cambiado' };
-      t.update(r, ...args(cs));
+      t.update(r, ...args(de(cs, d.data())));
     }),
     cambiar: (id, cs) => F.updateDoc(F.doc(db, 'quedadas', id), ...args(cs)),
     ajustar: (id, cs) => { const o = {}; aplicar(o, cs); return F.setDoc(F.doc(db, 'ajustes', id), o, { merge: true }); }

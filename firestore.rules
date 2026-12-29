@@ -1,20 +1,108 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{db}/documents {
-    // Solo entra quien tenga ficha en "miembros". Esas fichas se crean a mano en la consola de Firebase.
-    function esMiembro() {
-      return request.auth != null && exists(/databases/$(db)/documents/miembros/$(request.auth.uid));
+
+    // ---- Quién entra ----
+    // grupo/miembros = { uids: [hasta 4], nombres: { uid: nombre } }. Solo se edita desde la consola.
+    function grupo() { return get(/databases/$(db)/documents/grupo/miembros).data; }
+    function yo() { return request.auth.uid; }
+    function esMiembro() { return request.auth != null && grupo().uids.size() <= 4 && yo() in grupo().uids; }
+
+    match /grupo/miembros { allow get: if esMiembro(); allow write: if false; }
+
+    // ---- Quedadas ----
+    function votos(d, i) { return i < grupo().uids.size() ? d.votos.get(grupo().uids[i], {}) : {}; }
+    function puede(d, k, i) { return i >= grupo().uids.size() || k in votos(d, i); }
+    function pueden(d, k) { return puede(d, k, 0) && puede(d, k, 1) && puede(d, k, 2) && puede(d, k, 3); }
+
+    function huecosBien(d) {
+      return d.huecos is map && d.huecos.size() > 0 && d.huecos.size() <= 150
+        && d.huecos.keys().join(',').matches('20[0-9]{2}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(,20[0-9]{2}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2})*')
+        && d.huecos.values().toSet().hasOnly(grupo().uids);
     }
-    match /miembros/{uid} { allow read: if esMiembro(); allow write: if false; }
-    // Una reserva ya jugada es historial: no se toca. Las quedadas nunca se borran.
-    function cerrada(d) { return 'cierre' in d && 'reservada' in d.cierre && d.cierre.fin < request.time.toMillis(); }
-    function cierreValido(d) { return !('cierre' in d) || (d.cierre.fin is int && d.cierre.k is string && d.cierre.toca is string); }
+    // Mapas hueco -> valor: solo huecos que existan y solo los valores permitidos
+    function marcasBien(d, m, valores) {
+      return m is map && m.keys().toSet().difference(d.huecos.keys().toSet()).size() == 0 && m.values().toSet().hasOnly(valores);
+    }
+    function votoAjenoEn(d, ks) {
+      return votos(d, 0).keys().toSet().hasAny(ks) || votos(d, 1).keys().toSet().hasAny(ks)
+        || votos(d, 2).keys().toSet().hasAny(ks) || votos(d, 3).keys().toSet().hasAny(ks);
+    }
+
+    // Hora del hueco como si fuera UTC. En Madrid, el final (hora y media después) cae a media hora como mucho.
+    function finBien(k, fin) {
+      let t = timestamp.date(int(k[0:4]), int(k[5:7]), int(k[8:10])).toMillis() + int(k[11:13]) * 3600000 + int(k[14:16]) * 60000;
+      return fin is int && fin - t >= -1800000 && fin - t <= 1800000;
+    }
+    function cierreBien(d) {
+      let c = d.cierre;
+      return c.keys().hasAll(['k', 'fin', 'pista', 'toca', 'luz']) && c.keys().hasOnly(['k', 'fin', 'pista', 'toca', 'luz', 'reservada'])
+        && c.k in d.huecos && !(c.k in d.get('sin', {})) && finBien(c.k, c.fin) && c.luz is bool && c.toca in grupo().uids
+        && c.pista in ['palomeras', 'valdebernardo', 'moratalaz', 'wilfred', 'canal', 'rozas'];
+    }
+    function reservadaBien(r) {
+      return r.keys().hasOnly(['por', 'el']) && r.por in grupo().uids && r.el is int;
+    }
+    // Pasos permitidos: votando <-> hora elegida <-> reservada
+    function pasoBien(a, d) {
+      let antes = a.get('cierre', null);
+      let ahora = d.get('cierre', null);
+      let habia = antes != null && 'reservada' in antes;
+      let hay = ahora != null && 'reservada' in ahora;
+      return ahora == null ? (!habia || !pueden(d, antes.k))
+        : !hay ? cierreBien(d) && ahora.fin > request.time.toMillis() && pueden(d, ahora.k) && (!habia || ahora.diff(antes).affectedKeys().hasOnly(['reservada']))
+        : antes != null && cierreBien(d) && reservadaBien(ahora.reservada) && ahora.diff(antes).affectedKeys().hasOnly(['reservada']);
+    }
+
     match /quedadas/{id} {
       allow read: if esMiembro();
-      allow create: if esMiembro() && cierreValido(request.resource.data);
-      allow update: if esMiembro() && !cerrada(resource.data) && cierreValido(request.resource.data);
       allow delete: if false;
+      allow create: if esMiembro() && id.matches('q[0-9]{4,6}')
+        && request.resource.data.keys().hasAll(['n', 'creada', 'por', 'huecos', 'votos'])
+        && request.resource.data.keys().hasOnly(['n', 'creada', 'por', 'huecos', 'votos'])
+        && request.resource.data.n is int && request.resource.data.por == yo()
+        && request.resource.data.creada is int && request.resource.data.creada <= request.time.toMillis() + 600000
+        && huecosBien(request.resource.data)
+        && request.resource.data.votos.keys().hasOnly([yo()])
+        && marcasBien(request.resource.data, request.resource.data.votos[yo()], [true]);
+      allow update: if esMiembro() && cambioBien(resource.data, request.resource.data);
     }
-    match /ajustes/{id} { allow read, write: if esMiembro(); }
+    function cambioBien(a, d) {
+      let quitados = d.huecos.diff(a.huecos).removedKeys();
+      return d.diff(a).affectedKeys().hasOnly(['huecos', 'votos', 'luz', 'sin', 'cierre'])
+        // Ya jugada: es historial y no se toca
+        && !('cierre' in a && a.cierre.fin < request.time.toMillis())
+        && huecosBien(d) && d.huecos.diff(a.huecos).changedKeys().size() == 0
+        && (quitados.size() == 0 || !votoAjenoEn(d, quitados))
+        // Cada uno, solo sus votos
+        && d.votos.diff(a.votos).affectedKeys().hasOnly([yo()])
+        && marcasBien(d, d.votos.get(yo(), {}), [true])
+        && marcasBien(d, d.get('luz', {}), [true, false]) && marcasBien(d, d.get('sin', {}), [true])
+        && pasoBien(a, d);
+    }
+
+    // ---- Ajustes ----
+    function texto(p, c, max) { return !(c in p) || (p[c] is string && p[c].size() <= max); }
+    function pistaBien(d, id) {
+      let p = d.get(id, {});
+      return p.keys().hasOnly(['precio', 'precioLuz', 'distancia', 'enlace', 'techada'])
+        && texto(p, 'precio', 10) && texto(p, 'precioLuz', 10) && texto(p, 'distancia', 60) && texto(p, 'enlace', 300)
+        && p.get('enlace', '').matches('(https://.*)?') && p.get('techada', false) is bool;
+    }
+    match /ajustes/pistas {
+      allow read: if esMiembro();
+      allow create, update: if esMiembro()
+        && request.resource.data.keys().hasOnly(['palomeras', 'valdebernardo', 'moratalaz', 'wilfred', 'canal', 'rozas'])
+        && pistaBien(request.resource.data, 'palomeras') && pistaBien(request.resource.data, 'valdebernardo')
+        && pistaBien(request.resource.data, 'moratalaz') && pistaBien(request.resource.data, 'wilfred')
+        && pistaBien(request.resource.data, 'canal') && pistaBien(request.resource.data, 'rozas');
+    }
+    match /ajustes/reserva {
+      allow read: if esMiembro();
+      allow create, update: if esMiembro() && request.resource.data.keys().hasOnly(['dias', 'hora'])
+        && request.resource.data.dias is int && request.resource.data.dias >= 0 && request.resource.data.dias <= 60
+        && request.resource.data.hora.matches('([0-9]{2}:[0-9]{2})?');
+    }
+    match /ajustes/{id} { allow list: if esMiembro(); }
   }
 }

@@ -19,7 +19,7 @@ const cierre = (k, pista, toca, luz) => ({ k, fin: L.fin(k), pista, toca, luz })
 /* Condiciones para cambiar de estado, comprobadas contra el servidor */
 const sinReservar = k => d => d.cierre?.k === k && !d.cierre.reservada;
 const reservado = k => d => d.cierre?.k === k && !!d.cierre.reservada;
-const votado = (d, k) => E.miembros.every(m => d.huecos?.[k]?.v?.[m.id]);
+const votado = (d, k) => E.miembros.every(m => L.voto(d, m.id, k));
 const bombilla = '<svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M5.5 11.5c0-1.6-2-2.4-2-5a4.5 4.5 0 0 1 9 0c0 2.6-2 3.4-2 5zM6 13.5h4M6.8 15.2h2.4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>';
 
 function cuandoAbre(k) {
@@ -68,7 +68,7 @@ function vVotar() {
 /* ---------- Día cerrado ---------- */
 function vCerrada() {
   const c = q.cierre, p = pistas().find(x => x.id === c.pista) || {}, ab = cuandoAbre(c.k), res = c.reservada, resp = nombre(res ? res.por : c.toca);
-  const va = m => q.huecos[c.k]?.v?.[m.id], bajas = E.miembros.filter(m => !va(m)).map(m => m.nombre), precio = c.luz && p.precioLuz || p.precio;
+  const va = m => L.voto(q, m.id, c.k), bajas = E.miembros.filter(m => !va(m)).map(m => m.nombre), precio = c.luz && p.precioLuz || p.precio;
   const st = res ? `${res.por === E.yo ? 'Reservaste tú' : 'Reservó ' + resp}.` : `${ab.txt}. ${c.toca === E.yo ? 'Te toca reservar a ti' : 'Le toca reservar a ' + resp}.`;
   const msg = [`Pádel: ${L.cuando(c.k)}, ${L.luz(c.luz)}`, `Pista: ${p.nombre}`, `Juegan: ${L.lista(E.miembros.filter(va).map(m => m.nombre))}`,
     bajas.length && `Se cae: ${L.lista(bajas)}`, res ? `RESERVADO por ${resp}` : `SIN RESERVAR. ${ab.txt} y le toca a ${resp}.`].filter(Boolean).join('\n');
@@ -100,8 +100,8 @@ function pintar() {
     $('app').innerHTML = `<div class="noche puerta">${{
       cargando: '<p>Cargando…</p>',
       fuera: '<h1>Pádel de colegas</h1><p>Entra con tu cuenta de Google.</p><button class="go" data-a="entrar">Entrar con Google</button>',
-      sinpermiso: `<h1>Aún no estás en el grupo</h1><p>Pásale este código a quien lleva la app:</p><p><code>${esc(E.yo)}</code></p><button class="go" data-a="copiar">Copiar código</button><button class="sec" data-a="salir">Usar otra cuenta</button>`,
-      error: `<h1>No carga</h1><p>Revisa la conexión y vuelve a abrir. (${esc(E.error)})</p>`
+      sinpermiso: `<h1>Aún no estás en el grupo</h1><p>Pásale este código a quien lleva la app:</p><p><code>${esc(E.yo)}</code></p><button class="go" data-a="copiar">Copiar código</button><button class="sec" data-a="reintentar">Ya me han dado de alta</button><button class="sec" data-a="salir">Usar otra cuenta</button>`,
+      error: `<h1>No carga</h1><p>Revisa la conexión y vuelve a abrir. (${esc(E.error)})</p><button class="go" data-a="reintentar">Reintentar</button>`
     }[E.fase]}</div>`;
     return;
   }
@@ -130,8 +130,8 @@ function hProponer(d0) {
     if (!ks.length) { aviso('Elige al menos un día y una hora que no haya pasado.'); return false; }
     const vivo = L.activa(E.quedadas, new Date());
     if (vivo?.cierre) { aviso('Ya hay un partido elegido.'); return; }
-    if (vivo) guardar(bd.cambiar(vivo.id, ks.flatMap(k => [[['huecos', k, 'p'], vivo.huecos[k]?.p || E.yo], [['huecos', k, 'v', E.yo], true]])));
-    else { const n = Math.max(0, ...E.quedadas.map(x => x.n || 0)) + 1; guardar(bd.crear('q' + String(n).padStart(4, '0'), { n, creada: Date.now(), por: E.yo, huecos: Object.fromEntries(ks.map(k => [k, { p: E.yo, v: { [E.yo]: true } }])) })); }
+    if (vivo) guardar(bd.cambiar(vivo.id, ks.flatMap(k => [...(vivo.huecos[k] ? [] : [[['huecos', k], E.yo]]), ...(vivo.sin?.[k] ? [[['sin', k], undefined]] : []), [['votos', E.yo, k], true]])));
+    else { const n = Math.max(0, ...E.quedadas.map(x => x.n || 0)) + 1; guardar(bd.crear('q' + String(n).padStart(4, '0'), { n, creada: Date.now(), por: E.yo, huecos: Object.fromEntries(ks.map(k => [k, E.yo])), votos: { [E.yo]: Object.fromEntries(ks.map(k => [k, true])) } })); }
     tab = 'quedada'; pintar();
   });
   $('hoja').querySelector('.tira input:checked')?.parentElement.scrollIntoView({ inline: 'center', block: 'nearest' });
@@ -148,7 +148,7 @@ function hCerrar() {
     f => { const h = ll.find(x => x.k === f.get('k')) || ll[0]; guardar(bd.paso(id, d => !d.cierre && votado(d, h.k), [[['cierre'], cierre(h.k, f.get('pista'), f.get('toca'), h.luz)]])); });
 }
 function hOpciones() {
-  const c = q.cierre, id = q.id, otra = llenas().find(h => h.k !== c.k), voy = q.huecos[c.k]?.v?.[E.yo];
+  const c = q.cierre, id = q.id, otra = llenas().find(h => h.k !== c.k), voy = L.voto(q, E.yo, c.k);
   const voto = `<button type="button" class="sec ${voy ? 'mal' : ''}" data-a="${voy ? 'caigo' : 'vuelvo'}">${voy ? 'Al final no puedo ir' : 'Al final sí puedo ir'}</button>`;
   if (c.reservada) return hoja(`<h2>Pista reservada</h2><p>La reservó</p>${radios('por', opGente(), c.reservada.por)}<button class="go">Guardar</button>
     <button type="button" class="sec" data-a="anular">Se ha anulado la reserva</button>${voto}`,
@@ -165,7 +165,7 @@ function hQuien() {
 const marcar = (id, k, por) => guardar(bd.paso(id, sinReservar(k), [[['cierre', 'reservada'], { por, el: Date.now() }]]));
 function hPista(id) {
   const p = pistas().find(x => x.id === id), campo = (n, t, tipo, ej) => `<label class="campo">${t}<input id="p-${n}" name="${n}" type="${tipo}" value="${esc(p[n])}" placeholder="${ej}" ${tipo === 'number' ? 'step="0.01" min="0" inputmode="decimal"' : ''}></label>`;
-  hoja(`<h2>${esc(p.nombre)}</h2>${campo('precio', 'Precio sin luz (€)', 'number', '')}${campo('precioLuz', 'Precio con luz (€), si cambia', 'number', '')}${campo('distancia', 'Distancia', 'text', '15 min en coche')}${campo('enlace', 'Enlace de reserva', 'url', 'https://')}
+  hoja(`<h2>${esc(p.nombre)}</h2>${campo('precio', 'Precio sin luz (€)', 'number', '')}${campo('precioLuz', 'Precio con luz (€), si cambia', 'number', '')}${campo('distancia', 'Distancia', 'text', '15 min en coche')}${campo('enlace', 'Enlace de reserva', 'url', 'https://').replace('type="url"', 'type="url" pattern="https://.+" title="Tiene que empezar por https://"')}
     <label class="chip ancha"><input type="checkbox" name="techada" ${p.techada ? 'checked' : ''}><span>Techada</span></label><button class="go">Guardar</button>`,
     f => { guardar(bd.ajustar('pistas', ['precio', 'precioLuz', 'distancia', 'enlace'].map(n => [[id, n], f.get(n).trim()]).concat([[[id, 'techada'], f.has('techada')]]))); });
 }
@@ -177,19 +177,20 @@ function hApertura() {
 
 const acciones = {
   tab: d => { tab = d.t; pintar(); scrollTo(0, 0); },
-  votar: d => { const ya = q.huecos[d.k]?.v?.[E.yo]; guardar(bd.cambiar(q.id, [[['huecos', d.k, 'v', E.yo], ya ? undefined : true]])); },
-  luz: d => guardar(bd.cambiar(q.id, [[['huecos', d.k, 'luz'], !!d.v]])),
-  quitar: d => guardar(bd.paso(q.id, x => !Object.keys(x.huecos?.[d.k]?.v || {}).length, [[['huecos', d.k], undefined]])),
+  votar: d => { guardar(bd.cambiar(q.id, [[['votos', E.yo, d.k], L.voto(q, E.yo, d.k) ? undefined : true]])); },
+  luz: d => guardar(bd.cambiar(q.id, [[['luz', d.k], !!d.v]])),
+  quitar: d => guardar(bd.paso(q.id, x => !Object.values(x.votos || {}).some(v => v[d.k]), [[['huecos', d.k], undefined], [['luz', d.k], undefined], [['sin', d.k], undefined]])),
   proponer: d => hProponer(d.d), cerrar: hCerrar, opciones: hOpciones, pista: d => hPista(d.id), apertura: hApertura,
   reservada: () => q.cierre.toca === E.yo ? marcar(q.id, q.cierre.k, E.yo) : hQuien(),
-  planb: d => { const c = q.cierre; $('hoja').close(); guardar(bd.paso(q.id, x => sinReservar(c.k)(x) && votado(x, d.k), [[['cierre'], cierre(d.k, c.pista, c.toca, L.conLuz(d.k, q.huecos[d.k]))], [['huecos', c.k], undefined]])); },
+  planb: d => { const c = q.cierre; $('hoja').close(); guardar(bd.paso(q.id, x => sinReservar(c.k)(x) && votado(x, d.k), [[['cierre'], cierre(d.k, c.pista, c.toca, L.conLuz(d.k, q))], [['sin', c.k], true]])); },
   reabrir: () => { $('hoja').close(); guardar(bd.paso(q.id, sinReservar(q.cierre.k), [[['cierre'], undefined]])); },
-  anular: () => { $('hoja').close(); guardar(bd.paso(q.id, reservado(q.cierre.k), [[['cierre', 'reservada'], undefined]])); },
+  anular: () => { $('hoja').close(); guardar(bd.paso(q.id, reservado(q.cierre.k), x => [[votado(x, x.cierre.k) ? ['cierre', 'reservada'] : ['cierre'], undefined]])); },
   /* Con la pista reservada la baja no borra la reserva; sin reservar, se vuelve a votar */
-  caigo: () => { const c = q.cierre, v = [['huecos', c.k, 'v', E.yo], undefined]; $('hoja').close(); guardar(c.reservada ? bd.cambiar(q.id, [v]) : bd.paso(q.id, sinReservar(c.k), [v, [['cierre'], undefined]])); },
-  vuelvo: () => { $('hoja').close(); guardar(bd.cambiar(q.id, [[['huecos', q.cierre.k, 'v', E.yo], true]])); },
+  caigo: () => { const c = q.cierre, v = [['votos', E.yo, c.k], undefined]; $('hoja').close(); guardar(c.reservada ? bd.cambiar(q.id, [v]) : bd.paso(q.id, sinReservar(c.k), [v, [['cierre'], undefined]])); },
+  vuelvo: () => { $('hoja').close(); guardar(bd.cambiar(q.id, [[['votos', E.yo, q.cierre.k], true]])); },
   fuera: () => $('hoja').close(),
   entrar: () => bd.entrar().catch(e => aviso('No se ha podido entrar: ' + (e.code || e.message))),
+  reintentar: () => bd ? bd.reintentar() : location.reload(),
   salir: () => bd.salir(), vaciar: () => bd.vaciar(),
   copiar: () => navigator.clipboard.writeText(E.yo).then(() => aviso('Copiado'), () => aviso('Mantén pulsado el código para copiarlo'))
 };
@@ -198,4 +199,12 @@ document.addEventListener('change', e => { if (e.target.id === 'ser') bd.ser(e.t
 document.addEventListener('visibilitychange', () => { if (!document.hidden) pintar(); });
 
 abrir(n => { E = n; pintar(); }).then(b => { bd = b; }).catch(e => { E = { fase: 'error', error: e.message }; pintar(); });
-if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+/* Versión nueva: se instala entera y se recarga, sin mezclar archivos. Con una hoja abierta espera a que se cierre */
+if ('serviceWorker' in navigator) {
+  const habia = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => document.addEventListener('visibilitychange', () => { if (!document.hidden) r.update().catch(() => {}); })).catch(() => {});
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!habia) return;
+    if ($('hoja').open) $('hoja').addEventListener('close', () => setTimeout(() => location.reload(), 1500), { once: true }); else location.reload();
+  });
+}
