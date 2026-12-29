@@ -127,3 +127,57 @@ export function sinGasto(quedadas, partidos, gastos, ahora) {
   gastos.forEach(g => r.delete(g.id));
   return [...r.values()].filter(x => +ahora - fecha(x.dia) < 15 * 864e5).sort((a, b) => a.dia < b.dia ? 1 : -1);
 }
+
+/* ---------- Ranking ---------- Se calcula entero desde los partidos: corregir uno antiguo rehace todo lo que viene después */
+const INICIO = 1000, K = 32, DESEQUILIBRIO = 150;
+export const MINIMOS = { pareja: 4, bestia: 6, racha: 3, grafica: 3 };
+/* Por día; el mismo día, por orden de alta (no cambia al corregir). Nunca por el orden en que llegan de Firestore */
+const orden = ps => [...ps].sort((x, y) => x.dia < y.dia ? -1 : x.dia > y.dia ? 1 : x.creada - y.creada || (x.id < y.id ? -1 : 1));
+const entre = (miembros, partidos) => orden(partidos.filter(p => [...p.a, ...p.b].every(j => miembros.some(m => m.id === j))));
+export const media = (elo, par) => (elo[par[0]] + elo[par[1]]) / 2;
+/* Un paso por partido que cuenta: cuánto cambian los que ganan (los otros pierden lo mismo) y cómo queda cada uno */
+export function ranking(miembros, partidos) {
+  let elo = Object.fromEntries(miembros.map(m => [m.id, INICIO]));
+  const pasos = entre(miembros, partidos).filter(cuenta).map(p => {
+    const [g, x] = marcador(p.sets).gana > 0 ? [p.a, p.b] : [p.b, p.a];
+    const puntos = Math.round(K * (1 - 1 / (1 + 10 ** ((media(elo, x) - media(elo, g)) / 400))));
+    elo = { ...elo }; g.forEach(j => { elo[j] += puntos; }); x.forEach(j => { elo[j] -= puntos; });
+    return { p, ganan: g, pierden: x, puntos, elo };
+  });
+  return { elo, pasos };
+}
+/* Con pocos partidos, un pleno no vale más que una buena marca larga */
+const nota = r => (r.g + 1) / (r.j + 2);
+export function ficha(id, miembros, partidos, pasos) {
+  const cero = () => Object.fromEntries(miembros.filter(m => m.id !== id).map(m => [m.id, { j: 0, g: 0 }]));
+  const con = cero(), contra = cero(); let g = 0, racha = 0, mejor = 0;
+  for (const s of pasos) {
+    const gano = s.ganan.includes(id), mios = gano ? s.ganan : s.pierden, otros = gano ? s.pierden : s.ganan, suma = r => { r.j++; r.g += +gano; };
+    mios.forEach(j => j !== id && suma(con[j])); otros.forEach(j => suma(contra[j]));
+    g += +gano; racha = gano ? Math.max(racha, 0) + 1 : Math.min(racha, 0) - 1; mejor = Math.max(mejor, racha);
+  }
+  const fuera = partidos.filter(p => deFuera(p) && marcador(p.sets).gana && [...p.a, ...p.b].includes(id));
+  const malos = Object.entries(contra).filter(([, r]) => r.j >= MINIMOS.bestia && r.g * 2 < r.j).sort(([, x], [, y]) => nota(x) - nota(y) || y.j - x.j);
+  return { j: pasos.length, g, racha, mejor, con, contra, bestia: malos[0]?.[0], hayBestia: Object.values(contra).some(r => r.j >= MINIMOS.bestia),
+    faltan: MINIMOS.bestia - Math.max(...Object.values(contra).map(r => r.j)), fuera: { j: fuera.length, g: fuera.filter(p => (marcador(p.sets).gana > 0 ? p.a : p.b).includes(id)).length } };
+}
+/* Las mejores parejas del grupo: más de una si empatan, ninguna si no llegan al mínimo o nadie destaca */
+export function mejorPareja(miembros, pasos) {
+  const r = miembros.flatMap((m, i) => miembros.slice(i + 1).map(n => {
+    const juntos = pasos.filter(s => [s.ganan, s.pierden].some(l => l.includes(m.id) && l.includes(n.id)));
+    return { par: [m.id, n.id], j: juntos.length, g: juntos.filter(s => s.ganan.includes(m.id) && s.ganan.includes(n.id)).length };
+  }));
+  const bien = r.filter(x => x.j >= MINIMOS.pareja && x.g * 2 > x.j), mejor = (x, y) => nota(y) - nota(x) || y.j - x.j; bien.sort(mejor);
+  return { mejores: bien.filter(x => !mejor(x, bien[0])), faltan: MINIMOS.pareja - Math.max(...r.map(x => x.j)) };
+}
+/* Con cuatro solo hay tres formas de hacer las parejas. Sin azar: mismo historial, misma propuesta */
+export function parejas(miembros, partidos, elo) {
+  const [m, ...o] = miembros.map(x => x.id), ps = entre(miembros, partidos), junto = (l, a, b) => l.includes(a) && l.includes(b);
+  const ops = o.map((c, i) => {
+    const a = [m, c], b = o.filter(x => x !== c), ult = ps.findLastIndex(p => junto(p.a, ...a) || junto(p.b, ...a));
+    return { a, b, i, ult, hace: ult < 0 ? null : ps.length - ult, dif: Math.abs(media(elo, a) - media(elo, b)) };
+  });
+  const cabe = ops.filter(x => x.dif <= DESEQUILIBRIO);
+  return { igualada: [...ops].sort((x, y) => x.dif - y.dif || x.ult - y.ult || x.i - y.i)[0],
+    rotar: (cabe.length ? cabe : ops).sort((x, y) => x.ult - y.ult || x.dif - y.dif || x.i - y.i)[0] };
+}

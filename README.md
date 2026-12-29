@@ -22,6 +22,7 @@ Si cambian las reglas, publicarlas en la consola **antes** de subir el código. 
 - `partidos/{id}`: `a` y `b` (dos jugadores por lado; `ext` es alguien de fuera), `sets`, `dia`, `pista`, `fuera`, `por`, `creada` y, si se corrige, `editada`. Si sale de una quedada, lleva su mismo id.
 - `gastos/{id}`: `tipo` (pista o cerves), `cents` (céntimos enteros), `paga`, `entre`, `dia`, `nota`, `apuesta`, `por`, `creada` y, si se corrige, `editada`. La pista de una quedada o de un partido lleva su mismo id.
 - `pagos/{de_a_n}`: `de`, `a`, `n`, `cents`, `creada`, `por` y, si se deshace, `deshecho` y `deshizo`. Cuenta al momento; deshecho, deja de contar pero no se borra.
+- El ranking y las estadísticas se calculan en `logica.js` desde `partidos`, por fecha y orden de alta; no se guardan. Solo cuentan los terminados entre los cuatro. Un 1-1 no cuenta. Mínimos en `MINIMOS`.
 - Los saldos, los pagos que faltan y lo liquidado se calculan en `logica.js`; no se guardan.
 - `ajustes/pistas` y `ajustes/reserva`: precios, enlaces y apertura de reservas.
 - El turno y el historial se calculan a partir de `quedadas`; no se guardan aparte.

@@ -144,6 +144,59 @@ function vCuentas() {
   <div class="pie"><button class="go" id="gasto" data-a="apuntarGasto">Apuntar gasto</button></div>`;
 }
 
+/* ---------- Ranking ---------- */
+let modo = 'igualada', punto = null;
+const signo = n => n > 0 ? '+' + n : n < 0 ? '−' + -n : '0';
+const veces = (n, t) => `${n} ${t}${n === 1 ? '' : 's'}`;
+const vRacha = n => n > 1 ? `${n} ganados seguidos` : n < -1 ? `${-n} perdidos seguidos` : '';
+const balance = r => `${veces(r.g, 'ganado')}, ${veces(r.j - r.g, 'perdido')}`;
+function vRanking() {
+  const M = E.miembros;
+  if (M.length < 4) return `<div class="noche ultimo"><header><h1>El ranking os espera</h1><p>${porEntrar() > 1 ? `Faltan ${porEntrar()} por entrar` : 'Falta uno por entrar'}. Empieza cuando estéis los cuatro.</p></header></div>`;
+  const R = L.ranking(M, E.partidos), n = R.pasos.length, u = R.pasos.at(-1), tabla = [...M].sort((a, b) => R.elo[b.id] - R.elo[a.id]), top = tabla.filter(m => R.elo[m.id] === R.elo[tabla[0].id]);
+  const puesto = m => tabla.findIndex(x => R.elo[x.id] === R.elo[m.id]) + 1;
+  const h = !n ? 'Todos a mil' : top.length === 4 ? 'Empate total' : `${L.lista(top.map(m => m.nombre))} ${top.length > 1 ? 'mandan' : 'manda'}`;
+  const x = L.parejas(M, E.partidos, R.elo)[modo], dif = Math.round(x.dif), P = L.mejorPareja(M, R.pasos), pronto = n < 10 ? ' de momento' : '';
+  const lado = par => `<div class="lado"><span>${par.map(i => esc(nombre(i))).join('<br>')}</span><b>${Math.round(L.media(R.elo, par))}</b></div>`;
+  const porque = modo === 'rotar' ? (x.hace === null ? 'Así no habéis jugado nunca.' : x.hace === 1 ? 'Repetís las del último partido: las otras quedan muy descompensadas.' : `Lleváis ${veces(x.hace - 1, 'partido')} sin jugar así.`) + ` ${dif} de diferencia de Elo.`
+    : dif ? `Es lo más igualado: solo ${dif} de diferencia de Elo.` : 'Clavadas: el mismo Elo medio.';
+  return `<div class="noche ultimo"><header><h1>${esc(h)}</h1><p>${n ? `${veces(n, 'partido')} entre los cuatro` : 'Cuenta desde el primer partido terminado entre los cuatro.'}</p></header>
+    <div class="tabla">${tabla.map(m => { const f = L.ficha(m.id, M, E.partidos, R.pasos), d = !u ? 0 : u.ganan.includes(m.id) ? u.puntos : -u.puntos;
+      return `<button data-a="jugador" data-id="${m.id}" class="${n && puesto(m) === 1 ? 'lider' : ''}"><i>${puesto(m)}</i><span>${esc(m.nombre)}<small>${vRacha(f.racha) || (n ? balance(f) : 'Sin partidos')}</small></span><b>${R.elo[m.id]}</b><em>${u ? signo(d) : ''}</em></button>`; }).join('')}</div>${u ? '<p class="pieT">A la derecha, el último partido. Toca un nombre para ver su ficha.</p>' : ''}</div>
+  <h2 class="tit ant">Próximas parejas</h2><div class="dos modo">${[['igualada', 'La más igualada'], ['rotar', 'Rotar']].map(([v, t]) => `<button class="tecla" id="modo-${v}" data-a="modo" data-m="${v}" aria-pressed="${modo === v}">${t}</button>`).join('')}</div>
+  <div class="larga duelo"><i class="n"></i><i class="s1"></i><i class="s2"></i>${lado(x.a)}${lado(x.b)}</div><p class="nota">${porque}</p>
+  ${n >= L.MINIMOS.grafica ? grafica(R.pasos) : ''}
+  <h2 class="tit ant">Mejor pareja</h2>${P.mejores.length ? P.mejores.map(y => `<div class="mov"><b>${esc(L.lista(y.par.map(nombre)))}</b><b>${Math.round(100 * y.g / y.j)} %</b><small>${balance(y)}${pronto}</small></div>`).join('')
+    : `<p class="nota">${P.faltan > 0 ? `${P.faltan === 1 ? 'Falta 1 partido' : `Faltan ${P.faltan} partidos`} para que alguna pareja llegue a ${L.MINIMOS.pareja} juntos.` : 'Ninguna gana más de lo que pierde.'}</p>`}`;
+}
+/* Últimos 20 partidos. Cada uno conserva su color por orden en el grupo, no por puesto */
+function grafica(pasos) {
+  const M = E.miembros, ult = pasos.slice(-20), ini = pasos.length > 20 ? pasos.at(-21).elo : Object.fromEntries(M.map(m => [m.id, 1000])), s = [ini, ...ult.map(x => x.elo)];
+  const v = s.flatMap(e => Object.values(e)), min = Math.min(...v), max = Math.max(...v), W = 340, H = 190, x = i => 34 + i * (W - 102) / (s.length - 1), y = e => 12 + (max - e) * (H - 24) / (max - min);
+  const i = Math.min(punto ?? s.length - 1, s.length - 1), marcas = [...new Set([max, 1000, min])].filter(e => e >= min && e <= max && (e !== 1000 || Math.min(y(e) - y(max), y(min) - y(e)) > 14));
+  /* Los nombres al final de cada línea, separados para que no se pisen */
+  const fin = M.map((m, k) => ({ m, k, y: y(s.at(-1)[m.id]) })).sort((a, b) => a.y - b.y);
+  fin.forEach((f, k) => { if (k) f.y = Math.max(f.y, fin[k - 1].y + 16); });
+  fin.reverse().forEach((f, k) => { f.y = Math.min(f.y, k ? fin[k - 1].y - 16 : H - 6); });
+  const que = i ? `Tras el ${fechaCorta(ult[i - 1].p.dia)}` : pasos.length > 20 ? 'Antes de estos 20' : 'Al empezar';
+  return `<h2 class="tit ant">Evolución</h2><svg class="graf" id="graf" viewBox="0 0 ${W} ${H}" data-n="${s.length}" role="img" aria-label="Elo de cada uno en los últimos ${ult.length} partidos. Los valores están debajo.">
+    ${marcas.map(e => `<line class="guia" x1="34" x2="${W - 68}" y1="${y(e)}" y2="${y(e)}"/><text x="28" y="${y(e) + 4}" text-anchor="end">${e}</text>`).join('')}<line class="guia fija" x1="${x(i)}" x2="${x(i)}" y1="6" y2="${H - 6}"/>
+    ${M.map((m, k) => `<polyline class="c${k}" points="${s.map((e, j) => `${x(j).toFixed(1)},${y(e[m.id]).toFixed(1)}`).join(' ')}"/>`).join('')}${M.map((m, k) => `<circle class="c${k}" cx="${x(i)}" cy="${y(s[i][m.id])}" r="5"/>`).join('')}
+    ${fin.map(f => `<circle class="c${f.k}" cx="${W - 58}" cy="${f.y}" r="4"/><text class="nom" x="${W - 50}" y="${f.y + 4}">${esc(f.m.nombre.slice(0, 7))}</text>`).join('')}</svg>
+    <p class="nota" id="lee" aria-live="polite">${que}: ${esc(L.lista([...M].sort((a, b) => s[i][b.id] - s[i][a.id]).map(m => `${m.nombre} ${s[i][m.id]}`)))}.</p>`;
+}
+function hJugador(id) {
+  const M = E.miembros, R = L.ranking(M, E.partidos), f = L.ficha(id, M, E.partidos, R.pasos), yo = id === E.yo;
+  const fila = (t, r, min) => `<div class="mov"><b>${t}</b><b>${r.j >= min ? Math.round(100 * r.g / r.j) + ' %' : ''}</b><small>${r.j ? balance(r) : 'Sin partidos'}</small></div>`;
+  const otros = M.filter(m => m.id !== id), ult = R.pasos.slice(-5).reverse();
+  hoja(`<h2>${esc(nombre(id))}, ${R.elo[id]}</h2><p>${f.j ? `${balance(f)}: ${Math.round(100 * f.g / f.j)} %.` : 'Aún no ha jugado ningún partido que cuente.'}${f.mejor >= L.MINIMOS.racha ? ` Mejor racha: ${f.mejor} ganados.` : ''}</p>
+    <p>Bestia negra: ${f.bestia ? `${esc(nombre(f.bestia))}. ${yo ? 'Le has ganado' : 'Le ha ganado'} ${f.contra[f.bestia].g} de ${f.contra[f.bestia].j}${f.j < 10 ? ', de momento' : ''}.` : f.hayBestia ? 'nadie.' : `aún no se sabe. ${f.faltan === 1 ? 'Falta 1 partido' : `Faltan al menos ${f.faltan} partidos`}.`}</p>
+    <div class="sinPad"><h2 class="tit ant">De pareja con</h2>${otros.map(m => fila(esc(m.nombre), f.con[m.id], L.MINIMOS.pareja)).join('')}<h2 class="tit ant">En contra de</h2>${otros.map(m => fila(esc(m.nombre), f.contra[m.id], L.MINIMOS.bestia)).join('')}
+    ${ult.length ? `<h2 class="tit ant">Últimos partidos</h2>${ult.map(s => `<div class="mov"><b>${s.ganan.includes(id) ? 'Ganado' : 'Perdido'}, ${s.p.sets.map(t => s.p.b.includes(id) ? t.split('-').reverse().join('-') : t).join(' ')}</b><b>${signo(s.ganan.includes(id) ? s.puntos : -s.puntos)}</b><small>${L.mayus(fechaCorta(s.p.dia))}. Se quedó en ${s.elo[id]}</small></div>`).join('')}` : ''}
+    ${f.fuera.j ? `<h2 class="tit ant">Con gente de fuera</h2><div class="mov"><b>${balance(f.fuera)}</b><small>Aparte: no cuenta para nada de lo anterior</small></div>` : ''}</div>`);
+  $('hoja').querySelector('[data-a=fuera]').textContent = 'Cerrar';
+}
+
 /* ---------- Pistas ---------- */
 const vPistas = () => `<header><h1>Reservas</h1><p>Siguiente turno: <b>${esc(nombre(L.turno(E.quedadas, E.miembros)))}</b></p></header>
   <section class="hist"><h2>Quién reservó</h2>${L.historial(E.quedadas).slice(0, 6).map(({ cierre: c }) => `<p><b>${esc(nombre(c.reservada.por))}</b><span>${L.dia(c.k)}/${+c.k.slice(5, 7)}, ${esc(pistas().find(p => p.id === c.pista)?.nombre)}</span></p>`).join('') || '<p><span>Aún no hay ninguna. Se apunta sola al marcar la pista como reservada.</span></p>'}</section>
@@ -166,8 +219,8 @@ function pintar() {
     return;
   }
   q = L.activa(E.quedadas, new Date());
-  $('app').innerHTML = tab === 'pistas' ? vPistas() : tab === 'partidos' ? vPartidos() : tab === 'cuentas' ? vCuentas() : !q ? vVacia() : q.cierre ? vCerrada() : vVotar();
-  $('nav').innerHTML = [['quedada', 'Quedada'], ['partidos', 'Partidos'], ['cuentas', 'Cuentas'], ['pistas', 'Reservas']].map(([t, n]) => `<button id="nav-${t}" data-a="tab" data-t="${t}" ${t === tab ? 'aria-current="page"' : ''}>${n}</button>`).join('');
+  $('app').innerHTML = tab === 'pistas' ? vPistas() : tab === 'partidos' ? vPartidos() : tab === 'cuentas' ? vCuentas() : tab === 'ranking' ? vRanking() : !q ? vVacia() : q.cierre ? vCerrada() : vVotar();
+  $('nav').innerHTML = [['quedada', 'Quedada'], ['partidos', 'Partidos'], ['ranking', 'Ranking'], ['cuentas', 'Cuentas'], ['pistas', 'Reservas']].map(([t, n]) => `<button id="nav-${t}" data-a="tab" data-t="${t}" ${t === tab ? 'aria-current="page"' : ''}>${n}</button>`).join('');
   if (E.prueba) $('prueba').innerHTML = `<label>Prueba: eres <select id="ser">${E.miembros.map(m => `<option value="${m.id}" ${m.id === E.yo ? 'selected' : ''}>${esc(m.nombre)}</option>`).join('')}</select></label><button data-a="vaciar">Empezar de cero</button>`;
   if (foco) $(foco)?.focus({ preventScroll: true });
 }
@@ -176,7 +229,7 @@ function pintar() {
 function hoja(html, alEnviar) {
   $('hoja').innerHTML = `<form method="dialog">${html}<button type="button" class="sec" data-a="fuera">Cancelar</button></form>`;
   $('hoja').querySelector('form').onsubmit = e => { e.preventDefault(); if (alEnviar?.(new FormData(e.target)) !== false) $('hoja').close(); };
-  $('hoja').showModal();
+  $('hoja').showModal(); $('hoja').scrollTop = 0;
 }
 function hProponer(d0) {
   const hoy = new Date(), dias = Array.from({ length: 21 }, (_, i) => { const f = new Date(hoy); f.setDate(f.getDate() + i); return L.clave(f); });
@@ -371,6 +424,7 @@ const acciones = {
   luz: d => guardar(bd.cambiar(q.id, [[['luz', d.k], !!d.v]])),
   quitar: d => guardar(bd.paso(q.id, x => !Object.values(x.votos || {}).some(v => v[d.k]), [[['huecos', d.k], undefined], [['luz', d.k], undefined], [['sin', d.k], undefined]])),
   apuntar: d => apuntar(d.q), partido: d => hVer(d.id),
+  jugador: d => hJugador(d.id), modo: d => { modo = d.m; pintar(); },
   apuntarGasto: d => hGasto(null, d.id), gasto: d => hVerGasto(d.id), pago: d => hVerPago(d.id), pagar,
   corregirGasto: d => { $('hoja').close(); hGasto(E.gastos.find(g => g.id === d.id)); },
   resultadoDe: d => { $('hoja').close(); apuntar(d.q); },
@@ -390,6 +444,9 @@ const acciones = {
   copiar: () => navigator.clipboard.writeText(E.yo).then(() => aviso('Copiado'), () => aviso('Mantén pulsado el código para copiarlo'))
 };
 document.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b) acciones[b.dataset.a](b.dataset); });
+/* Gráfica: al tocar o pasar por encima se leen los valores de ese partido */
+const leer = e => { const g = e.target.closest?.('#graf'); if (!g) return; const c = g.getBoundingClientRect(), n = +g.dataset.n - 1, k = Math.max(0, Math.min(n, Math.round(((e.clientX - c.left) * 340 / c.width - 34) * n / 238))); if (k !== (punto ?? n)) { punto = k === n ? null : k; pintar(); } };
+document.addEventListener('pointerdown', leer); document.addEventListener('pointermove', leer);
 document.addEventListener('change', e => { if (e.target.id === 'ser') bd.ser(e.target.value); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) pintar(); });
 
