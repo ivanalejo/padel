@@ -19,7 +19,7 @@ Si cambian las reglas, publicarlas en la consola **antes** de subir el código. 
 
 ## Datos en Firestore
 - `quedadas/{id}`: `huecos` (día y hora, y quién lo propuso), `votos.{uid}`, `luz`, `sin` (huecos descartados por falta de pista) y `cierre` (hora, pista, luz, a quién le toca y, si está reservada, quién y cuándo).
-- `partidos/{id}`: `a` y `b` (dos jugadores por lado; `ext` es alguien de fuera), `sets`, `dia`, `pista`, `fuera`, `por` y `creada`. Si sale de una quedada, lleva su mismo id.
+- `partidos/{id}`: `a` y `b` (dos jugadores por lado; `ext` es alguien de fuera), `sets`, `dia`, `pista`, `fuera`, `por`, `creada` y, si se corrige, `editada`. Si sale de una quedada, lleva su mismo id.
 - `ajustes/pistas` y `ajustes/reserva`: precios, enlaces y apertura de reservas.
 - El turno y el historial se calculan a partir de `quedadas`; no se guardan aparte.
 
@@ -28,4 +28,6 @@ Si cambian las reglas, publicarlas en la consola **antes** de subir el código. 
 - Con la pista reservada no se cambia ni la hora ni la pista sin anular antes. Pasado el partido, no se toca nada.
 - Pista, turno y reserva los puede marcar cualquiera del grupo, a propósito.
 - Un partido lo apunta quien lo ha jugado, y solo esa persona lo corrige o borra, durante una semana.
+- Un partido está terminado cuando alguien gana dos sets; si no, queda sin terminar y no cuenta para el ranking. Se deduce de `sets`, no se guarda aparte.
+- Un partido no necesita quedada ni reserva en la app para contar.
 - Las pistas válidas están en `pistas.js` y en `firestore.rules`: si se añade una, va en los dos.

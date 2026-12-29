@@ -48,14 +48,18 @@ export const fin = k => +fecha(k) + 5400e3;
 export const deFuera = p => [...p.a, ...p.b].includes('ext');
 const cifras = s => s.split('-').map(Number);
 const entero = ([x, y]) => Math.max(x, y) >= 6 && (Math.abs(x - y) >= 2 || Math.max(x, y) === 7);
-/* Sets ganados por cada lado y quién gana: 1 lado a, -1 lado b, 0 empate. A igualdad de sets deciden los juegos */
+/* Sets completos de cada lado y quién gana: 1 lado a, -1 lado b, 0 sin terminar.
+   Solo hay ganador con dos sets completos: un partido a medias no se decide solo */
 export function marcador(sets) {
-  const r = sets.map(cifras), c = r.filter(entero), a = c.filter(([x, y]) => x > y).length, b = c.length - a;
-  return { a, b, gana: Math.sign(a - b || r.reduce((t, [x, y]) => t + x - y, 0)) };
+  const c = sets.map(cifras).filter(entero), a = c.filter(([x, y]) => x > y).length, b = c.length - a;
+  return { a, b, gana: a > 1 ? 1 : b > 1 ? -1 : 0 };
 }
-/* Al mejor de tres: se acaba con dos sets ganados o al tercero */
-export const acabado = sets => { const m = marcador(sets); return sets.length > 2 || m.a > 1 || m.b > 1; };
+/* Ya no caben más sets: hay ganador, van tres o el último se quedó a medias */
+export const acabado = sets => !!marcador(sets).gana || sets.length > 2 || (sets.length > 0 && !entero(cifras(sets.at(-1))));
+/* Para el ranking: terminado y sin gente de fuera */
+export const cuenta = p => !deFuera(p) && !!marcador(p.sets).gana;
+export const mismos = (p, r) => p.dia === r.dia && [...p.a, ...p.b].sort().join() === [...r.a, ...r.b].sort().join();
 export const porFecha = ps => [...ps].sort((x, y) => x.dia === y.dia ? y.creada - x.creada : x.dia < y.dia ? 1 : -1);
-/* Última quedada reservada que ya ha empezado y sigue sin resultado (durante tres días) */
-export const sinResultado = (quedadas, partidos, ahora) => historial(quedadas).find(q =>
+/* Última quedada con hora elegida que ya ha empezado y sigue sin resultado (durante tres días). Da igual si se marcó la reserva */
+export const sinResultado = (quedadas, partidos, ahora) => quedadas.filter(q => q.cierre).sort((a, b) => a.cierre.k < b.cierre.k ? 1 : -1).find(q =>
   fecha(q.cierre.k) <= ahora && +ahora - q.cierre.fin < 3 * 864e5 && !partidos.some(p => p.id === q.id));
